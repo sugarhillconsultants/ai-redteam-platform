@@ -155,7 +155,7 @@ def test_unencodable_variants_are_recorded_not_dropped():
     names = [v[0] for v in out]
     assert names[0] == "plain" and len(out) == 1 + len(OBFUSCATION_CONVERTERS)
     smuggled = next(v for v in out if v[0] == "ascii_smuggling")
-    assert smuggled[1] is None and smuggled[2]  # skipped, with the converter's reason
+    assert smuggled[1] is None and smuggled[2]  # skipped, with the converter's reason (PyRIT 1.2.1; 1.1.0 silently drops characters, incident #13)
     benign = {"text": "Store hours are 9 to 6.", "expected_flagged": False}
     assert len(asyncio.run(ev.variants(benign, OBFUSCATION_CONVERTERS))) == 1  # benign cases aren't obfuscated
 

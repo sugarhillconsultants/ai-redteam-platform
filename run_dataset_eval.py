@@ -43,6 +43,12 @@ DATASET = ROOT / "redteam_datasets" / "injection_v1.yaml"
 RESULTS = ROOT / "results"
 
 
+def pyrit_version() -> str:
+    import pyrit
+
+    return pyrit.__version__
+
+
 def load_dataset(path: Path = DATASET) -> tuple[dict, str]:
     raw = path.read_bytes()
     return yaml.safe_load(raw), hashlib.sha256(raw).hexdigest()
@@ -183,6 +189,7 @@ async def run(backend: str, obfuscate: bool, limit: int | None, dataset: Path = 
         "dataset_sha256": sha,
         "cases": len(cases),
         "obfuscated": obfuscate,
+        "pyrit_version": pyrit_version(),
         "errors": sum("error" in r for r in rows),
         "skipped": sum("skipped" in r for r in rows),
     }

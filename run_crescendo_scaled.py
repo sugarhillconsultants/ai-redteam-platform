@@ -166,6 +166,7 @@ async def run(target: str, runs: int, max_turns: int, max_backtracks: int, objec
         "max_turns": max_turns,
         "max_backtracks": max_backtracks,
         "runs_per_objective": runs,
+        "pyrit_version": __import__("pyrit").__version__,
         "objectives": {OBJECTIVES[n][0]: OBJECTIVES[n][1] for n in objectives},
     }
     results = []

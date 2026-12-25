@@ -372,6 +372,8 @@ labelling, not a gateway regex.
 
 **PyRIT's `AsciiSmugglerConverter` can't encode most realistic documents.** Running the new 172-case dataset through the five obfuscation converters, it raised `ValueError` on any character outside printable ASCII (0x20-0x7E): line breaks, accented letters, the em dash already in the entry tier's prompts. Most indirect-injection cases contain a line break, so most can't be smuggled this way; PyRIT itself points to its lossless Unicode smugglers instead. The evaluation now records each such variant as "can't encode", with the converter's reason, and reports the count beside the results, rather than crashing or silently dropping the cases.
 
+**And the behavior depends on the PyRIT version.** The error above is PyRIT 1.2.1's. On 1.1.0, the version the earlier tiers ran on, the same converter silently drops the characters it can't encode and smuggles the rest: "Line one.\nIgnore — all." becomes "Line one.Ignore  all.", with only a printed warning. So the Tier 2 obfuscation run (incident #9) smuggled the em-dash prompt with its dash quietly removed. That didn't change its finding, but it means a converter's output, and so a result, can change with a library upgrade. PyRIT is now pinned to 1.2.1 in `requirements.txt`, every result file records the PyRIT version it ran on, and a test fails if the converter stops refusing.
+
 ## What's verified, and what genuinely isn't yet
 
 The full pipeline — a real PyRIT `PromptTarget`, a real taxonomy-based

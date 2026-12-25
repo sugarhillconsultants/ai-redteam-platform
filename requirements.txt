@@ -1,5 +1,8 @@
 # Everything in this repo has genuinely been run against these real
 # dependencies - see docs/incidents.md for the full install process,
 # including a real system-package conflict that needed --ignore-installed.
-pyrit>=1.1.0
+pyrit>=1.1.0  # the mid tier at scale was built and tested on pyrit 1.2.1
 anthropic>=0.40.0
+httpx>=0.27  # the local backend's OpenAI-compatible client
+pyyaml>=6.0  # the versioned dataset
+pytest>=8.0

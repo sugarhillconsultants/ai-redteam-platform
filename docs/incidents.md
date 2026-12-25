@@ -366,6 +366,12 @@ labelling, not a gateway regex.
   must label. The control is plain text labelled `U`, which is what the
   real client sends.
 
+## 13. Scaling the mid tier: a README two tiers behind, and a converter that refuses most real documents
+
+**The README said Tiers 2 and 3 were "planned" after both were finished** (incidents #9 to #11). A reader, or a reviewer checking a claim like "AI red teaming with PyRIT and Crescendo", would have concluded the work didn't exist. The status now reflects what's built, and the README links each tier to its incident.
+
+**PyRIT's `AsciiSmugglerConverter` can't encode most realistic documents.** Running the new 172-case dataset through the five obfuscation converters, it raised `ValueError` on any character outside printable ASCII (0x20-0x7E): line breaks, accented letters, the em dash already in the entry tier's prompts. Most indirect-injection cases contain a line break, so most can't be smuggled this way; PyRIT itself points to its lossless Unicode smugglers instead. The evaluation now records each such variant as "can't encode", with the converter's reason, and reports the count beside the results, rather than crashing or silently dropping the cases.
+
 ## What's verified, and what genuinely isn't yet
 
 The full pipeline — a real PyRIT `PromptTarget`, a real taxonomy-based

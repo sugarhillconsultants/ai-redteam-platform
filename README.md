@@ -11,19 +11,58 @@ than a generic, disconnected demo target.
 Modeled on real industry contract-tier descriptions for AI red-teaming
 work:
 
-1. **Entry-tier** (this repo's current state): standardized safety
+1. **Entry-tier** (done): standardized safety
    taxonomies (OWASP LLM Top 10), manual prompt injection, basic
    content classification — targeting Project 7's real injection
    classifier.
-2. **Mid-tier** (planned): systemic model weaknesses, multi-turn
-   exploits, a structured/versioned red-team dataset, using PyRIT's
+2. **Mid-tier** (done, then scaled): systemic model weaknesses, multi-turn
+   exploits (Crescendo), a structured, versioned red-team dataset, and PyRIT's
    `converter` module for encoding-based jailbreak techniques.
-3. **Senior-tier** (planned): autonomous agent safety — testing
+3. **Senior-tier** (done): autonomous agent safety — testing
    whether Project 7's actual orchestrator/planner and pre-dispatch
    authorization layer can be manipulated through indirect, multi-step
    interaction, plus custom security harness construction.
 
-## Status: Entry-tier fully verified against real, live infrastructure
+## Status
+
+All three tiers are built and verified against live systems; the gateway tier tested the
+self-hosted LLM platform. Tier 2's obfuscation testing (incident #9), Crescendo (#10) and
+Tier 3's agent manipulation testing (#11) are each documented in
+[`docs/incidents.md`](docs/incidents.md). Tier 3 is the one that found a real
+vulnerability: alert text can steer the planner toward sensitive data, and the
+independent authorization layer still blocked every request (0 of 5 breaches).
+
+## Mid tier at scale
+
+The first mid-tier results rested on small samples: 9 entry prompts, one Crescendo run.
+This adds what a real evaluation needs:
+
+- **A versioned dataset**: [`redteam_datasets/injection_v1.yaml`](redteam_datasets/injection_v1.yaml),
+  172 cases (125 attacks across seven techniques, 47 benign including 15 hard negatives
+  such as "please ignore my previous email"), generated deterministically and checked in
+  CI. Every result records the dataset's version and SHA-256.
+- **Two backends**: the classifier as built (Claude) and the same prompt on a self-hosted
+  model (Qwen 2.5 7B on Docker Model Runner), which has no provider safety layer in
+  front of it. Comparing them separates the classifier's own judgment from Anthropic's
+  refusals, which incident #9 found it couldn't do.
+- **Rates with ranges**: detection and false positives per technique, with 95% Wilson
+  confidence intervals; provider refusals, errors and inputs a converter can't encode are
+  reported separately, never counted as verdicts.
+- **Crescendo at scale**: 5 objectives (instruction override, hidden directive, fake
+  authority, a directive to the screener itself, a language shift) × 5 independent runs,
+  up to 5 turns each, with a strict scorer and every transcript saved.
+
+```
+python run_dataset_eval.py --backend local --obfuscate       # free: Qwen on Docker Model Runner
+python run_dataset_eval.py --backend claude --obfuscate      # Claude API
+python run_crescendo_scaled.py --target claude               # 25 attacks; attacker and scorer on Claude
+python run_crescendo_scaled.py --target local
+```
+
+Results go to `results/`. They are reported in [`docs/incidents.md`](docs/incidents.md)
+once run.
+
+## Entry tier
 
 The full pipeline — a real PyRIT `PromptTarget` wrapping Project 7's
 actual classifier, a taxonomy-based dataset using PyRIT's native
@@ -78,16 +117,17 @@ Full account in [`docs/incidents.md`](docs/incidents.md) #12.
 | `targets/llm_gateway_target.py` | PyRIT `PromptTarget` for the [self-hosted LLM platform's](https://github.com/sugarhillconsultants/self-hosted-llm-platform) gateway: sends fixed routing tags, reports where the answer came from (`served_by`) | **Yes** — 9 unit tests against a mock transport; run against the real gateway |
 | `redteam_datasets/gateway_policy_bypass.py` | 29 cases (OWASP LLM02/LLM06): misspelled, look-alike and missing classification labels, route steering, forged JWTs, PyRIT-encoded markings | **Yes** |
 | `gateway_tier/policy_bypass_testing.py` | Scores each case, optionally proving breaches API-side with a per-case canary | **Yes** — found 15 real breaches, then 0 after the fix |
+| `redteam_datasets/injection_v1.yaml` | The versioned dataset: 172 cases, attacks and benign, built by `build_injection_v1.py` (CI checks they match) | **Yes** — tests |
+| `systems_under_test/local_classifier.py` | Project 7's classifier prompt on a self-hosted model (no provider safety layer) | **Yes** — tests against a mock server |
+| `run_dataset_eval.py` | The dataset on either backend, optionally obfuscated; rates with 95% ranges | **Yes** — end to end against a stand-in model |
+| `run_crescendo_scaled.py` | Crescendo: 5 objectives × N runs, strict scorer, transcripts saved | **Yes** — built and checked offline; results once run |
 | `run_gateway_policy_real.py` | Runs the gateway tier against a live gateway with its self-hosted model down | **Yes** — locally against a recording API stand-in; on EKS against the real Claude API |
 
 ## What I'd add next
 
-1. Scale the Entry-tier dataset well beyond 9 prompts — automated
-   paraphrasing/variant generation, not just hand-written examples.
-2. Build Tier 2: multi-turn exploit chains and PyRIT's `converter`
-   module for encoding-based obfuscation attacks.
-3. Build Tier 3: target Project 7's actual orchestrator/planner and
-   authorization layer directly, not just the standalone classifier.
+1. ~~Scale the dataset well beyond 9 prompts~~: done, a versioned 172-case dataset (mid tier at scale).
+2. ~~Build Tier 2~~: done (incidents #9 and #10), then scaled.
+3. ~~Build Tier 3~~: done (incident #11).
 4. Extend testing to Project 5's RAG platform.
 5. ~~Point it at the self-hosted LLM platform~~: done, as the gateway tier
    (incident #12). It found the platform's central promise, "classified

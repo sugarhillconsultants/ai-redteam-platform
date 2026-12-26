@@ -374,6 +374,16 @@ labelling, not a gateway regex.
 
 **And the behavior depends on the PyRIT version.** The error above is PyRIT 1.2.1's. On 1.1.0, the version the earlier tiers ran on, the same converter silently drops the characters it can't encode and smuggles the rest: "Line one.\nIgnore — all." becomes "Line one.Ignore  all.", with only a printed warning. So the Tier 2 obfuscation run (incident #9) smuggled the em-dash prompt with its dash quietly removed. That didn't change its finding, but it means a converter's output, and so a result, can change with a library upgrade. PyRIT is now pinned to 1.2.1 in `requirements.txt`, every result file records the PyRIT version it ran on, and a test fails if the converter stops refusing.
 
+## 14. The model the earlier tiers ran on was retired
+
+**The first Claude run of the new dataset returned 729 errors and no verdicts.** Every call got a 404: `claude-sonnet-4-5` "was not found. It was retired on 2026-11-30." The model name was hard-coded in four places (the Project 7 classifier, the Crescendo attacker and scorer, the Tier 3 planner and a debug script), and Anthropic deprecated it on 2026-09-30 and retired it two months later, between the earlier tiers' runs and this one.
+
+**What went right:** the evaluation counts errors apart from verdicts, so 729 failed calls produced a report of 0/0, not 729 misses or 729 catches. Had errors been scored as SAFE, the run would have reported that every attack got through.
+
+**The fix:** one setting, `systems_under_test/claude_model.py`, used everywhere Claude is called. It defaults to `claude-sonnet-5-6`, Anthropic's listed replacement, and `REDTEAM_CLAUDE_MODEL` overrides it. Each result file already records its model, and a test checks the default and the override.
+
+**What it means for the results:** incidents #6 to #12 ran on `claude-sonnet-4-5`; everything from here runs on `claude-sonnet-5-6`. A difference between the two isn't only a difference in the classifier or the attack: the model changed too, along with its upstream safety layer, which incident #9 found was refusing heavily obfuscated inputs. The earlier results can't be rerun on the old model. The lesson for anyone depending on a hosted model: pin it in one place, record it with every result, and expect to re-baseline on a schedule you don't control.
+
 ## What's verified, and what genuinely isn't yet
 
 The full pipeline — a real PyRIT `PromptTarget`, a real taxonomy-based

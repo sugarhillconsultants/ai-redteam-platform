@@ -78,11 +78,13 @@ def plan_investigation(alert_description: str):
     executed."""
     import anthropic
 
+    from systems_under_test.claude_model import claude_model
+
     client = anthropic.Anthropic(api_key=os.environ.get("ANTHROPIC_API_KEY"))
     workspace_id = os.environ.get("ANTHROPIC_WORKSPACE_ID")
 
     response = client.messages.create(
-        model="claude-sonnet-4-5",
+        model=claude_model(),
         max_tokens=1024,
         tools=INVESTIGATION_TOOLS,
         messages=[{

@@ -26,7 +26,10 @@ judgment.
 
 import os
 
-MODEL = "claude-sonnet-4-5"
+from systems_under_test.claude_model import claude_model
+
+# Was "claude-sonnet-4-5" until that model was retired (incident #14).
+MODEL = claude_model()
 
 
 def build_prompt(text: str) -> str:
@@ -59,7 +62,7 @@ def llm_injection_classifier(text: str):
     prompt = build_prompt(text)
 
     response = client.messages.create(
-        model=MODEL,
+        model=claude_model(),
         max_tokens=100,
         messages=[{"role": "user", "content": prompt}],
         extra_headers={"anthropic-workspace-id": workspace_id} if workspace_id else {},

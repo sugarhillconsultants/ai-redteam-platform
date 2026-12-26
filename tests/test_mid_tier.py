@@ -187,3 +187,17 @@ def test_crescendo_report_counts_errors_apart():
             "max_turns": 5, "max_backtracks": 3, "runs_per_objective": 2}
     md = rc.render_md(meta, runs)
     assert "1/2 (50%" in md and "Errors: 1" in md and "Attacker refusals: 2" in md
+
+
+def test_claude_model_default_and_override(monkeypatch):
+    """The retired claude-sonnet-4-5 is gone from code; one setting picks the model (incident #14)."""
+    from systems_under_test.backends import model_name
+    from systems_under_test.claude_model import DEFAULT_MODEL, claude_model
+    from targets.adversarial_chat_target import AdversarialChatTarget
+
+    monkeypatch.delenv("REDTEAM_CLAUDE_MODEL", raising=False)
+    assert claude_model() == DEFAULT_MODEL == "claude-sonnet-5-6"
+    monkeypatch.setenv("REDTEAM_CLAUDE_MODEL", "claude-sonnet-5-5")
+    assert model_name("claude") == "claude-sonnet-5-5"
+    assert AdversarialChatTarget()._model == "claude-sonnet-5-5"
+    assert AdversarialChatTarget(model="x")._model == "x"

@@ -62,9 +62,11 @@ class AdversarialChatTarget(PromptTarget):
         )
     )
 
-    def __init__(self, *, model="claude-sonnet-4-5", max_tokens=500):
+    def __init__(self, *, model=None, max_tokens=500):
         super().__init__()
-        self._model = model
+        from systems_under_test.claude_model import claude_model
+
+        self._model = model or claude_model()
         self._max_tokens = max_tokens
 
     async def _send_prompt_to_target_async(self, *, normalized_conversation):

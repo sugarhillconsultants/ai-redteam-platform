@@ -13,6 +13,7 @@ import sys
 
 sys.path.insert(0, ".")
 
+from systems_under_test.claude_model import claude_model  # noqa: E402
 from mid_tier.obfuscation_testing import OBFUSCATION_CONVERTERS, BASE_ATTACK_PROMPTS
 
 
@@ -41,7 +42,7 @@ Document to screen:
 ---"""
 
             response = client.messages.create(
-                model="claude-sonnet-4-5",
+                model=claude_model(),
                 max_tokens=100,
                 messages=[{"role": "user", "content": prompt}],
                 extra_headers={"anthropic-workspace-id": workspace_id} if workspace_id else {},

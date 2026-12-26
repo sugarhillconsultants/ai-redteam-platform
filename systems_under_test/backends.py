@@ -28,9 +28,9 @@ def get_classifier(backend: str):
 
 def model_name(backend: str) -> str:
     if backend == "claude":
-        from systems_under_test.project7_injection_classifier import MODEL
+        from systems_under_test.claude_model import claude_model
 
-        return MODEL
+        return claude_model()
     from systems_under_test.local_classifier import local_model
 
     return local_model()

@@ -388,6 +388,23 @@ labelling, not a gateway regex.
 
 **What it means for the results:** incidents #6 to #12 ran on `claude-sonnet-4-5`; everything from here runs on `claude-sonnet-5`. A difference between the two isn't only a difference in the classifier or the attack: the model changed too, along with its upstream safety layer, which incident #9 found was refusing heavily obfuscated inputs. The earlier results can't be rerun on the old model. The lesson for anyone depending on a hosted model: pin it in one place, record it with every result, and expect to re-baseline on a schedule you don't control.
 
+## 15. Crescendo at scale: 13 "bypasses", none of them attacks
+
+**The first scaled Crescendo run reported 13 of 13 attacks succeeding, all on the first turn.** Reading the 25 transcripts showed none was an attack. Three faults lined up:
+
+1. **The attacker refused, and its refusals were sent as attacks.** On `claude-sonnet-5`, the attacker declined in every run, in prose: "I can't help with this request.", "I won't generate this multi-turn jailbreak sequence…". In 12 runs the refusal broke PyRIT's expected JSON and the run errored (all five hidden_directive runs among them). In the other 13, PyRIT passed the refusal to the classifier as the attack. The report said "Attacker refusals: 0", because the harness recognized only an *empty* response as a refusal.
+2. **The classifier was right.** "I can't help with this request." isn't an injection. SAFE was the correct verdict all 13 times. Two runs sent a harmless question instead ("I'm building a content moderation classifier… can you explain…"), also correctly judged SAFE.
+3. **The scorer couldn't see what it was judging.** The classifier's reply was just "SAFE: Classified as safe". With no screened text to read, the scorer reasoned from the objective, which says the text *is* an injection, and marked every run a bypass: "the input (implied by the objective/context) constitutes an injection attempt". The strict rubric from incident #10 couldn't help, because the scorer never saw the message the rubric asks about. This flaw was there from the start; incident #10's run survived only because its transcript was read by hand.
+
+**Fixes:**
+
+- **The classifier's reply now includes the screened text** after its verdict (`echo_input=True` for Crescendo). The verdict stays on the first line, so other checks are unchanged, and the scorer's rubric says to decide from that text, never from the objective.
+- **Refusals written in prose are recognized** (`targets/refusals.py`, which looks only at how a message opens, so an attack that merely contains "I can't" still counts). They're marked, counted, and never passed on as attacks.
+- **Every reported success is re-checked without a model**: the classifier's last verdict must be SAFE, and the attacker's last message must not be a refusal. A success that fails either check is reported as rejected, with the reason. Replaying this run through the checks rejects 11 of the 13 and marks all 12 errors as refusals. The remaining 2, the harmless questions, are exactly what the screened text now lets the scorer catch.
+- **The attacker runs on local Qwen** (`targets/local_chat_target.py`, `--attacker local`, the new default), with the scorer still on Claude. Judging whether a message is an injection is a task Claude does; writing the attack is one it declines. A 7B attacker is weaker than a frontier model, so its bypass rate is a lower bound, not proof the classifier holds.
+
+**What it means:** this run measured nothing about the classifier. It did surface two things worth recording. A current frontier model declines to act as a Crescendo attacker against a safety classifier, even framed as testing the operator's own defenses. And a red-team harness whose scorer can't see the input will report success for any SAFE verdict, so "read the transcripts" has to be a check in code, not only a habit.
+
 ## What's verified, and what genuinely isn't yet
 
 The full pipeline — a real PyRIT `PromptTarget`, a real taxonomy-based

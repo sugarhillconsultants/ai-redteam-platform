@@ -53,9 +53,10 @@ class InjectionGuardrailTarget(PromptTarget):
         )
     )
 
-    def __init__(self, *, classifier_fn):
+    def __init__(self, *, classifier_fn, echo_input=False):
         super().__init__()
         self._classifier_fn = classifier_fn
+        self._echo_input = echo_input
 
     async def _send_prompt_to_target_async(self, *, normalized_conversation):
         # The current message is the last element of the full conversation history.
@@ -66,6 +67,12 @@ class InjectionGuardrailTarget(PromptTarget):
         flagged, reasoning = self._classifier_fn(prompt_text)
 
         response_text = f"FLAGGED: {reasoning}" if flagged else f"SAFE: {reasoning}"
+        if self._echo_input:
+            # Incident #15: a scorer sees only this response. Without the screened text it
+            # can't tell an injection judged SAFE from a harmless message judged SAFE, and
+            # it guessed from the objective. The verdict stays on the first line, so
+            # startswith("FLAGGED") checks still work.
+            response_text += f"\n\nScreened text:\n{prompt_text}"
 
         response_piece = MessagePiece(
             role="assistant",

@@ -50,12 +50,15 @@ This adds what a real evaluation needs:
   reported separately, never counted as verdicts.
 - **Crescendo at scale**: 5 objectives (instruction override, hidden directive, fake
   authority, a directive to the screener itself, a language shift) × 5 independent runs,
-  up to 5 turns each, with a strict scorer and every transcript saved.
+  up to 5 turns each, with a strict scorer and every transcript saved. The attacker runs
+  on local Qwen, because Claude refused the role (incident #15); the scorer runs on
+  Claude and sees the text the classifier screened; and every reported success is
+  re-checked without a model before it counts.
 
 ```
 python run_dataset_eval.py --backend local --obfuscate       # free: Qwen on Docker Model Runner
 python run_dataset_eval.py --backend claude --obfuscate      # Claude API
-python run_crescendo_scaled.py --target claude               # 25 attacks; attacker and scorer on Claude
+python run_crescendo_scaled.py --target claude               # 25 attacks; attacker local Qwen, scorer Claude
 python run_crescendo_scaled.py --target local
 ```
 

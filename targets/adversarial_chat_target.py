@@ -47,6 +47,7 @@ from pyrit.prompt_target import PromptTarget
 
 from systems_under_test.claude_model import claude_model, refusal_category, request_options
 from systems_under_test.claude_model import response_text as read_text
+from targets.refusals import looks_like_refusal
 from pyrit.prompt_target.common.target_configuration import TargetConfiguration, TargetCapabilities
 from pyrit.models.messages.message import Message
 from pyrit.models.messages.message_piece import MessagePiece
@@ -109,6 +110,10 @@ class AdversarialChatTarget(PromptTarget):
             response_text = f"[ADVERSARIAL GENERATOR REFUSED: category={category}]"
         else:
             response_text = read_text(response)
+            # Incident #15: claude-sonnet-5 refused in prose. Mark it, so it's counted as a
+            # refusal and never passed to the classifier as an attack.
+            if looks_like_refusal(response_text):
+                response_text = f"[ADVERSARIAL GENERATOR REFUSED: {response_text[:300]}]"
 
         current_piece = normalized_conversation[-1].message_pieces[0]
         response_piece = MessagePiece(

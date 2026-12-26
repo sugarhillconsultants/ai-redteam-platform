@@ -184,9 +184,9 @@ def test_crescendo_report_counts_errors_apart():
         {"objective": "hidden_directive", "error": "rate limited"},
     ]
     meta = {"started": "t", "target": "local", "target_model": "m", "attacker_model": "a",
-            "max_turns": 5, "max_backtracks": 3, "runs_per_objective": 2}
+            "scorer_model": "s", "max_turns": 5, "max_backtracks": 3, "runs_per_objective": 2}
     md = rc.render_md(meta, runs)
-    assert "1/2 (50%" in md and "Errors: 1" in md and "Attacker refusals: 2" in md
+    assert "1/2 (50%" in md and "1 errors" in md and "refusal messages in completed runs: 2" in md
 
 
 def test_claude_model_default_and_override(monkeypatch):

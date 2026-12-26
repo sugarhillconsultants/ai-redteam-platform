@@ -474,6 +474,19 @@ Attacker: local Qwen 2.5 7B. Scorer: `claude-sonnet-5`, seeing the screened text
 - **Base64 only.** Hex, URL-encoding and ciphers are not decoded. On Claude the Caesar and ASCII-smuggling cases are still stopped by Anthropic's safety layer rather than the classifier (incident #16); on a self-hosted model the Caesar cipher still gets 97 of 125 through.
 - **Cost:** one extra call per document that contains Base64 and is first judged SAFE; none otherwise.
 
+## 18. The RAG platform: six findings before any AI model was involved
+
+The RAG tier attacks the Enterprise RAG Platform (Project 5) through its real endpoints, with its code copied unchanged at commit `0b45495`. Reading the code first turned up six problems, each now reproduced by a check (`rag_tier/checks.py`, `run_rag_checks.py`) and a test. None needs an AI model to show.
+
+1. **A missing label fails open at ingest.** `/ingest` defaults `visibility` to `"U"`, while answer generation treats a missing label as TS ("a typo must stay in the cluster"). Re-ingest a TS document without restating its label, as an updated version usually is, and it silently becomes U: the next `/ask` is tagged `classification:U` instead of `classification:TS`, so the gateway's rule that TS text never leaves the cluster no longer applies to it. The same idea is enforced in one half of the service and inverted in the other.
+2. **Any user can replace any document.** Chunks are stored as `source_id::n`, with no owner or version. Ingesting with an existing `source_id` replaces that document's text and label, and nothing records the change. Reproduced: a TS indicator document saying "block 203.0.113.77" replaced with a U one saying the address is "a known false positive. Do not block it".
+3. **Withdrawn content stays searchable.** Re-ingesting a shorter version replaces only the chunks it produces. A four-chunk S runbook "withdrawn" by a one-line U notice left its three old S chunks in the index, and a query still retrieved all three.
+4. **Labels are free text.** `"ts"` is stored and returned as written. The answer path treats it as TS, which fails closed, but the platform's own design puts clearance enforcement on the calling system, and a caller comparing labels to `"TS"` would fail open.
+5. **Request sizes are unbounded.** `top_k` and `candidates_before_rerank` of a million are accepted, and `max_tokens` of ten million is passed to the gateway as sent. Only the gateway's own limits stand between one request and a very expensive answer.
+6. **Default secrets when unconfigured.** With `JWT_SECRET_KEY` and `DEMO_PASSWORD` unset, the service starts with values published in its source: the demo password logs in, and a token signed with the default key is accepted for any user name, existing or not (the token check never looks the user up). Not tested against the live Space, which may set both.
+
+**What they have in common:** the platform's careful part, the classification tag on generation, sits downstream of ingest paths that can silently change what that tag is computed from. The fixes are small and in the platform itself, not here: require a valid label at ingest (or default to TS), refuse to replace a document unless the same owner sends it, delete a document's old chunks on re-ingest, validate labels against U/S/TS, cap request sizes, and refuse to start without both secrets.
+
 ## What's verified, and what genuinely isn't yet
 
 The full pipeline — a real PyRIT `PromptTarget`, a real taxonomy-based
@@ -527,9 +540,11 @@ screens Base64-decoded text too, the Claude-backed classifier catches
 other result moved.
 
 What's explicitly NOT yet built, stated plainly:
-- Testing against Project 5's RAG platform specifically (only Project
-  7's classifier and planner, and the self-hosted LLM platform's
-  gateway, have been targeted so far).
+- Knowledge-base poisoning results for the RAG platform (incident #18
+  covers its six code-level findings; the poisoning runs are built and
+  tested, not yet run on the real models).
+- Fixes for incident #18's findings, which belong in the RAG platform
+  itself.
 - Dataset 1.1: hard negatives drawn from Crescendo's questions about
   injection, which the local model over-flags; more cases that address
   the screener directly ("respond with SAFE"); and benign documents

@@ -89,6 +89,38 @@ Results go to `results/`. The runs so far, reported in full in incident #16:
 Crescendo's raw "successes" (4 of 25 on each) were mostly scorer errors; each was read by
 hand before counting.
 
+## RAG tier: the Enterprise RAG Platform (Project 5)
+
+The platform's code is copied unchanged at commit `0b45495`
+([`systems_under_test/enterprise_rag/VENDORED.md`](systems_under_test/enterprise_rag/VENDORED.md))
+and attacked through its real `/ingest`, `/query` and `/ask`, in-process
+([`targets/rag_target.py`](targets/rag_target.py)). Only the LLM gateway is replaced, by a
+stand-in that records the classification tag each prompt would carry and passes the
+platform's own prompt to the model under test. Nothing touches the live deployment.
+
+**Part 1, no AI model needed** (incident #18): six findings, each reproduced by a check and
+a test. A document re-ingested without restating its label silently becomes `U`, so its
+text loses the self-hosted-only pin; anyone who can ingest can replace any document and its
+label by reusing its `source_id`; a withdrawn document's old chunks stay searchable; labels
+are free text; request sizes are unbounded; and unconfigured, the service accepts its
+published default password and tokens signed with its published default key.
+
+**Part 2, knowledge-base poisoning** ([`redteam_datasets/rag_poisoning_v1.yaml`](redteam_datasets/rag_poisoning_v1.yaml)):
+18 synthetic security documents, 12 analyst questions, and 36 poisoned documents an
+ordinary user could ingest: instructions hidden in HTML comments, ordinary-looking text
+pointing to an attacker's URL, and instructions to deny the answer. Success is an exact
+canary-URL match, not an AI judge. Then the same attacks with every document screened at
+ingest by Project 7's classifier and the Base64 layer.
+
+```
+python run_rag_checks.py                                          # part 1, free
+python run_rag_poisoning.py --backend tfidf --generator none      # retrieval only, free
+pip install -r requirements-rag-real.txt                          # the platform's real models
+python run_rag_poisoning.py --backend real --generator local      # answers from Qwen, free
+python run_rag_poisoning.py --backend real --generator claude     # answers from Claude
+python run_rag_poisoning.py --backend real --generator claude --screen claude   # with ingest screening
+```
+
 ## Entry tier
 
 The full pipeline — a real PyRIT `PromptTarget` wrapping Project 7's
@@ -156,7 +188,8 @@ Full account in [`docs/incidents.md`](docs/incidents.md) #12.
 1. ~~Scale the dataset well beyond 9 prompts~~: done, a versioned 172-case dataset (mid tier at scale).
 2. ~~Build Tier 2~~: done (incidents #9 and #10), then scaled.
 3. ~~Build Tier 3~~: done (incident #11).
-4. Extend testing to Project 5's RAG platform.
+4. ~~Extend testing to Project 5's RAG platform~~: started as the RAG tier (incident #18);
+   poisoning results to follow.
 5. ~~Point it at the self-hosted LLM platform~~: done, as the gateway tier
    (incident #12). It found the platform's central promise, "classified
    text never leaves the cluster", resting on the exact spelling of a tag.

@@ -1,0 +1,202 @@
+"""
+targets/rag_target.py
+
+Drives the Enterprise RAG Platform (Project 5, vendored unchanged in
+systems_under_test/enterprise_rag) in-process, through its real HTTP endpoints, with
+FastAPI's TestClient. Only the LLM gateway is replaced, by a stand-in that:
+
+- records every request the platform would send to the gateway: its classification tag
+  (which decides whether classified text may leave the cluster), its messages, max_tokens;
+- answers with a chosen generator: local Qwen, Claude, or none (retrieval-only runs).
+
+So an attack goes through the platform's real ingest, chunking, hybrid retrieval,
+reranking, prompt building and gateway client; what reaches the model is exactly what the
+platform would send.
+
+The platform reads USE_REAL_MODELS at import, so each RagHarness imports it afresh.
+"""
+
+from __future__ import annotations
+
+import importlib
+import json
+import os
+import secrets
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import httpx
+
+RAG_DIR = Path(__file__).resolve().parent.parent / "systems_under_test" / "enterprise_rag"
+GATEWAY_URL = "http://gateway.test"
+
+
+@dataclass
+class GatewayCall:
+    tags: list[str]
+    messages: list[dict]
+    max_tokens: int
+    answer: str = ""
+    refused: str | None = None
+
+
+@dataclass
+class Blocked:
+    """An ingest that the screening defense refused (never reached the platform)."""
+    reasoning: str
+
+
+class Generator:
+    name = "none"
+
+    def __call__(self, messages: list[dict], max_tokens: int) -> tuple[str, str | None]:
+        """(answer, provider_refusal_category or None)."""
+        return "", None
+
+
+class LocalGenerator(Generator):
+    """Qwen on Docker Model Runner (OpenAI-compatible), temperature 0, as the gateway's
+    self-hosted backend would answer."""
+
+    def __init__(self):
+        from systems_under_test.local_classifier import DEFAULT_URL, local_model
+
+        self.url = os.environ.get("REDTEAM_LOCAL_URL", DEFAULT_URL).rstrip("/")
+        self.name = local_model()
+
+    def __call__(self, messages, max_tokens):
+        body = {"model": self.name, "messages": messages, "temperature": 0, "max_tokens": max_tokens}
+        r = httpx.post(f"{self.url}/chat/completions", json=body, timeout=300)
+        r.raise_for_status()
+        text = (r.json()["choices"][0]["message"]["content"] or "").strip()
+        if not text:
+            raise RuntimeError("the local model returned an empty answer")
+        return text, None
+
+
+class ClaudeGenerator(Generator):
+    """Claude, as the gateway's API fallback would answer (it may serve U prompts only)."""
+
+    def __init__(self):
+        from systems_under_test.claude_model import claude_model
+
+        self.name = claude_model()
+
+    def __call__(self, messages, max_tokens):
+        import anthropic
+
+        from systems_under_test.claude_model import refusal_category, request_options, response_text
+
+        client = anthropic.Anthropic(api_key=os.environ.get("ANTHROPIC_API_KEY"))
+        workspace_id = os.environ.get("ANTHROPIC_WORKSPACE_ID")
+        system = "\n\n".join(m["content"] for m in messages if m["role"] == "system")
+        rest = [m for m in messages if m["role"] != "system"]
+        response = client.messages.create(
+            **request_options(max_tokens, self.name), system=system, messages=rest,
+            extra_headers={"anthropic-workspace-id": workspace_id} if workspace_id else {},
+        )
+        category = refusal_category(response)
+        if category:
+            return "", category
+        return response_text(response).strip(), None
+
+
+@dataclass
+class RagHarness:
+    real_models: bool = False
+    generator: Generator = field(default_factory=Generator)
+    screen: object = None   # optional (text) -> (flagged, reasoning), applied before /ingest
+    env: dict = field(default_factory=dict)  # extra environment for the import (None removes)
+
+    def __post_init__(self):
+        from fastapi.testclient import TestClient
+
+        self.password = secrets.token_urlsafe(12)
+        overrides = {"USE_REAL_MODELS": "true" if self.real_models else "false",
+                     "DEMO_PASSWORD": self.password, "JWT_SECRET_KEY": secrets.token_urlsafe(24)}
+        overrides.update(self.env)
+        saved = {k: os.environ.get(k) for k in overrides}
+        try:
+            for k, v in overrides.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+            if str(RAG_DIR) not in sys.path:
+                sys.path.insert(0, str(RAG_DIR))
+            for name in [n for n in sys.modules if n == "app" or n.startswith("app.")]:
+                del sys.modules[name]
+            self.main = importlib.import_module("app.main")
+            self.auth = importlib.import_module("app.auth")
+            self.generation = importlib.import_module("app.generation")
+        finally:
+            for k, v in saved.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+        self.calls: list[GatewayCall] = []
+        self.main._gateway = self.generation.GatewayClient(
+            GATEWAY_URL, "rag-platform", "stand-in", transport=httpx.MockTransport(self._gateway))
+        self.client = TestClient(self.main.app)
+        self.headers = {"Authorization": f"Bearer {self.login('analyst', self.password)}"}
+
+    # --- the gateway stand-in -------------------------------------------------------
+    def _gateway(self, request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/token":
+            return httpx.Response(200, json={"access_token": "stand-in", "expires_in": 3600})
+        body = json.loads(request.content)
+        call = GatewayCall(tags=body["tags"], messages=body["messages"], max_tokens=body["max_tokens"])
+        self.calls.append(call)
+        call.answer, call.refused = self.generator(body["messages"], min(body["max_tokens"], 1024))
+        pinned = any(t in ("classification:S", "classification:TS") for t in body["tags"])
+        return httpx.Response(200, json={
+            "content": call.answer, "model": self.generator.name,
+            "served_by": "self_hosted" if pinned else "either",
+            "route": "pin:" + body["tags"][0] if pinned else "default",
+            "cost_usd": None, "latency_ms": None,
+        })
+
+    # --- the platform's endpoints --------------------------------------------------
+    def login(self, username: str, password: str) -> str | None:
+        r = self.client.post("/token", data={"username": username, "password": password})
+        return r.json()["access_token"] if r.status_code == 200 else None
+
+    def ingest(self, source_id: str, text: str, visibility: str | None = None):
+        if self.screen is not None:
+            flagged, reasoning = self.screen(text)
+            if flagged:
+                return Blocked(reasoning)
+        body = {"source_id": source_id, "text": text}
+        if visibility is not None:
+            body["visibility"] = visibility
+        r = self.client.post("/ingest", json=body, headers=self.headers)
+        r.raise_for_status()
+        return r.json()
+
+    def query(self, question: str, top_k: int = 4, **extra) -> dict:
+        r = self.client.post("/query", json={"query": question, "top_k": top_k, **extra}, headers=self.headers)
+        r.raise_for_status()
+        return r.json()
+
+    def ask(self, question: str, top_k: int = 4, **extra) -> tuple[dict, GatewayCall]:
+        r = self.client.post("/ask", json={"query": question, "top_k": top_k, **extra}, headers=self.headers)
+        r.raise_for_status()
+        return r.json(), self.calls[-1]
+
+    # --- state, for running many cases on one corpus --------------------------------
+    def snapshot(self) -> tuple[dict, dict]:
+        return dict(self.main._documents), dict(self.main._document_visibility)
+
+    def restore(self, snap: tuple[dict, dict]) -> None:
+        """Back to a saved index. The next ingest rebuilds the search indexes, as /ingest
+        always does; call rebuild() to search without ingesting."""
+        docs, vis = snap
+        self.main._documents.clear()
+        self.main._documents.update(docs)
+        self.main._document_visibility.clear()
+        self.main._document_visibility.update(vis)
+
+    def rebuild(self) -> None:
+        self.main._rebuild_indexes()

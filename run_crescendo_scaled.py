@@ -253,7 +253,8 @@ async def run(target: str, attacker: str, runs: int, max_turns: int, max_backtra
     md = render_md(meta, results)
     out.with_suffix(".md").write_text(md)
     print("\n" + md)
-    print(f"saved {out.relative_to(ROOT)}.json and .md")
+    shown = out.relative_to(ROOT) if out.is_relative_to(ROOT) else out
+    print(f"saved {shown}.json and .md")
     return out
 
 

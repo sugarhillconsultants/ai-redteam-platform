@@ -1,0 +1,6 @@
+# Only for run_rag_poisoning.py --backend real: the RAG platform's real retrieval models
+# (all-MiniLM-L6-v2 embeddings, ms-marco-MiniLM-L-6-v2 cross-encoder), as deployed.
+# About 100 MB of model downloads on first use, plus PyTorch. Not needed in CI.
+-r requirements.txt
+sentence-transformers>=3.0.0
+faiss-cpu>=1.8.0

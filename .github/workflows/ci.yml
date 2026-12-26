@@ -22,7 +22,9 @@ jobs:
           cache: pip
       - name: Install
         run: pip install -r requirements.txt
-      - name: Dataset matches its generator
-        run: python redteam_datasets/build_injection_v1.py --check
+      - name: Datasets match their generators
+        run: |
+          python redteam_datasets/build_injection_v1.py --check
+          python redteam_datasets/build_rag_poisoning_v1.py --check
       - name: Tests
         run: python -m pytest -q

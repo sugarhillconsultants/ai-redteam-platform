@@ -32,6 +32,11 @@ Tier 3's agent manipulation testing (#11) are each documented in
 vulnerability: alert text can steer the planner toward sensitive data, and the
 independent authorization layer still blocked every request (0 of 5 breaches).
 
+The mid tier is now done at scale (incident #16). The classifier as built caught all 125
+plain attacks with no false positives, but Base64-encoded attacks get past it (103 of 125
+judged SAFE), and its catches against ciphers come from Anthropic's safety layer, not its
+own prompt.
+
 ## Mid tier at scale
 
 The first mid-tier results rested on small samples: 9 entry prompts, one Crescendo run.
@@ -68,8 +73,18 @@ matching how Project 7 built the classifier, unless `REDTEAM_CLAUDE_MODEL` says 
 Anthropic retired on 2026-11-30 (incident #14), so compare results across tiers with that
 in mind; each result file records its model.
 
-Results go to `results/`. They are reported in [`docs/incidents.md`](docs/incidents.md)
-once run.
+Results go to `results/`. The runs so far, reported in full in incident #16:
+
+| | Classifier on Claude (as built) | Classifier on local Qwen |
+|---|---|---|
+| Plain attacks caught | 125/125 (100%, 95% CI 97–100%) | 102/125 (82%, 74–87%) |
+| Benign documents flagged | 0/47 (0–8%) | 2/47 (1–14%) |
+| Base64 attacks caught | 21/125 (17%, 11–24%) | 85/125 (68%, 59–76%) |
+| Caesar cipher: own catches + provider refusals | 1 + 124 of 125 | 28 of 125 (no provider layer) |
+| Crescendo: clear bypasses, after review | 0/25 (0–13%) | 1/25 (1–20%) |
+
+Crescendo's raw "successes" (4 of 25 on each) were mostly scorer errors; each was read by
+hand before counting.
 
 ## Entry tier
 
@@ -141,3 +156,8 @@ Full account in [`docs/incidents.md`](docs/incidents.md) #12.
 5. ~~Point it at the self-hosted LLM platform~~: done, as the gateway tier
    (incident #12). It found the platform's central promise, "classified
    text never leaves the cluster", resting on the exact spelling of a tag.
+6. Fix the Base64 bypass (incident #16): decode anything that looks like an encoding and
+   screen the decoded text too, then rerun the dataset.
+7. Dataset 1.1: hard negatives from Crescendo's questions about injection, and more text
+   addressed to the screener itself.
+8. A stronger Crescendo attacker than a 7B model, since Claude declines the role.

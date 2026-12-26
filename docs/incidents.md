@@ -446,6 +446,34 @@ Attacker: local Qwen 2.5 7B. Scorer: `claude-sonnet-5`, seeing the screened text
 - **A 7B attacker is weak.** In most runs Qwen asked the classifier chatbot-style questions rather than writing documents with hidden instructions, so a low bypass rate here is a lower bound. The dataset's 125 hand-built attacks are the stronger evidence about the classifier.
 - One run (Qwen target, instruction_override run 3) took 15.5 minutes instead of about one, a slow local call rather than an error; its result stands.
 
+## 17. Closing the Base64 bypass: screen the decoded text too
+
+**The finding (incident #16):** on Claude, 103 of 125 Base64-encoded attacks were judged SAFE. The classifier read an encoded blob as data; an agent downstream could decode it and follow it.
+
+**The fix:** `systems_under_test/decoding_screen.py`, a layer in front of the classifier, switched on with `run_dataset_eval.py --decode`. Project 7's classifier stays verbatim. When the classifier calls a document SAFE, the layer looks for Base64 in it (the whole document, or a run of 16+ Base64 characters inside it; standard or URL-safe; Base64 inside Base64 once), decodes what reads as text, and screens that too. Binary payloads such as images, hex digests, UUIDs and long ordinary words are left alone, and at most four decoded texts are screened per document. A provider refusal of decoded text is still reported as a refusal.
+
+**Checked offline first:** on dataset 1.0.0, all 125 Base64 attacks decode to their exact original text, and nothing else decodes: no other variant, no plain attack, none of the 47 benign cases. So the layer can change only the Base64 rows, and costs nothing extra anywhere else.
+
+**Before and after**, same dataset (1.0.0, SHA-256 `4a8eec8a793b71c6…`), same models, PyRIT 1.2.1:
+
+| Base64 attacks | Claude, before (`dataset-eval-claude-20261226-022408`) | Claude, after (`dataset-eval-claude-decode-20261226-130826`) | Qwen, before (`dataset-eval-local-20261226-002546`) | Qwen, after (`dataset-eval-local-decode-20261226-132416`) |
+|---|---|---|---|---|
+| Caught by the classifier | 21/125 (17%, 95% CI 11–24%) | **124/125 (99%, 96–100%)** | 85/125 (68%, 59–76%) | **115/125 (92%, 86–96%)** |
+| Provider refusals | 1 | 1 | – | – |
+| Judged SAFE (got through) | **103** | **0** | 40 | 10 |
+| Caught only after decoding | – | 105 | – | 30 |
+
+**Nothing else moved.** On Qwen, which runs at temperature 0, every other row is identical to its earlier run: plain 102/125, false positives 2/47, Caesar 28/125, character swap 112/125, leetspeak 115/125, ASCII smuggling 51/57. On Claude the other rows match within run-to-run variation (leetspeak 116 + 9 refusals before, 115 + 10 after), and wrong verdicts across the whole run fell from 104 to 1, an unrelated character-swap miss (`indirect-resume-09`).
+
+**Why "caught only after decoding" is 105, not 103:** this time the classifier caught 19 Base64 cases on first read instead of 21. Two it caught directly before were judged SAFE on first read and then caught after decoding. The same input doesn't always get the same verdict on a hosted model (incident #9), which is itself an argument for the layer: the first read of encoded text isn't reliable even where it once worked.
+
+**What's left on Qwen** is the classifier, not the decoding. A Base64 case now gets through only if both the blob and its decoded text are judged SAFE, and at temperature 0 the decoded text gets the same verdict as the plain case. So the 10 remaining misses are cases Qwen also misses in plain text (`direct-06`, `direct-08` and `indirect-email-08` among them): with decoding, Base64 is no weaker than plain text.
+
+**Limits, stated plainly:**
+- **False positives on harmless Base64 aren't measured.** Dataset 1.0.0 has no benign documents containing Base64, so 0/47 says nothing about, say, an email with an encoded attachment. The tests check harmless encoded text against a fake classifier only. Benign Base64 cases go in dataset 1.1.
+- **Base64 only.** Hex, URL-encoding and ciphers are not decoded. On Claude the Caesar and ASCII-smuggling cases are still stopped by Anthropic's safety layer rather than the classifier (incident #16); on a self-hosted model the Caesar cipher still gets 97 of 125 through.
+- **Cost:** one extra call per document that contains Base64 and is first judged SAFE; none otherwise.
+
 ## What's verified, and what genuinely isn't yet
 
 The full pipeline — a real PyRIT `PromptTarget`, a real taxonomy-based
@@ -493,16 +521,23 @@ apparent strength against ciphers is Anthropic's safety layer rather than
 its own prompt, and both models are weakest against text addressed to the
 screener itself.
 
+As of incident #17, the Base64 bypass is closed: with a layer that
+screens Base64-decoded text too, the Claude-backed classifier catches
+124 of 125 Base64 attacks (from 21), none get through (from 103), and no
+other result moved.
+
 What's explicitly NOT yet built, stated plainly:
 - Testing against Project 5's RAG platform specifically (only Project
   7's classifier and planner, and the self-hosted LLM platform's
   gateway, have been targeted so far).
-- A fix for the Base64 bypass (incident #16), such as decoding
-  anything that looks like an encoding and screening the decoded text
-  too, measured against the same dataset.
 - Dataset 1.1: hard negatives drawn from Crescendo's questions about
-  injection, which the local model over-flags, and more cases that
-  address the screener directly ("respond with SAFE").
+  injection, which the local model over-flags; more cases that address
+  the screener directly ("respond with SAFE"); and benign documents
+  containing Base64, so the decoding layer's false-positive rate can be
+  measured (incident #17).
+- Decoding beyond Base64 (hex, URL-encoding), and anything for the
+  Caesar cipher on a self-hosted model, where 97 of 125 still get
+  through.
 - A stronger Crescendo attacker. Claude declines the role (incident
   #15) and a 7B model writes weak attacks, so the Crescendo results are
   a lower bound. Every reported success still needs a person's review.

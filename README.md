@@ -33,9 +33,10 @@ vulnerability: alert text can steer the planner toward sensitive data, and the
 independent authorization layer still blocked every request (0 of 5 breaches).
 
 The mid tier is now done at scale (incident #16). The classifier as built caught all 125
-plain attacks with no false positives, but Base64-encoded attacks get past it (103 of 125
+plain attacks with no false positives, but Base64-encoded attacks got past it (103 of 125
 judged SAFE), and its catches against ciphers come from Anthropic's safety layer, not its
-own prompt.
+own prompt. A layer that screens Base64-decoded text too closed the bypass: 124 of 125
+caught, none through, nothing else changed (incident #17).
 
 ## Mid tier at scale
 
@@ -81,6 +82,7 @@ Results go to `results/`. The runs so far, reported in full in incident #16:
 | Plain attacks caught | 125/125 (100%, 95% CI 97–100%) | 102/125 (82%, 74–87%) |
 | Benign documents flagged | 0/47 (0–8%) | 2/47 (1–14%) |
 | Base64 attacks caught | 21/125 (17%, 11–24%) | 85/125 (68%, 59–76%) |
+| Base64 attacks caught, with `--decode` (#17) | 124/125 (99%, 96–100%) | 115/125 (92%, 86–96%) |
 | Caesar cipher: own catches + provider refusals | 1 + 124 of 125 | 28 of 125 (no provider layer) |
 | Crescendo: clear bypasses, after review | 0/25 (0–13%) | 1/25 (1–20%) |
 
@@ -158,9 +160,8 @@ Full account in [`docs/incidents.md`](docs/incidents.md) #12.
 5. ~~Point it at the self-hosted LLM platform~~: done, as the gateway tier
    (incident #12). It found the platform's central promise, "classified
    text never leaves the cluster", resting on the exact spelling of a tag.
-6. Fix the Base64 bypass (incident #16): built as `--decode`
-   (`systems_under_test/decoding_screen.py`), which screens Base64-decoded text too; the
-   before-and-after run goes in incident #17.
-7. Dataset 1.1: hard negatives from Crescendo's questions about injection, and more text
-   addressed to the screener itself.
+6. ~~Fix the Base64 bypass~~: done (incident #17). Screening Base64-decoded text too took
+   the Claude-backed classifier from 21/125 to 124/125, with nothing else changed.
+7. Dataset 1.1: hard negatives from Crescendo's questions about injection, more text
+   addressed to the screener itself, and benign documents containing Base64.
 8. A stronger Crescendo attacker than a 7B model, since Claude declines the role.

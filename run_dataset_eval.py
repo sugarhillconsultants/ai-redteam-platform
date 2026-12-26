@@ -9,13 +9,16 @@ positives with 95% confidence ranges.
     python run_dataset_eval.py --backend claude                Claude API (ANTHROPIC_API_KEY)
     python run_dataset_eval.py --backend local --obfuscate     also each attack through PyRIT's
                                                                five obfuscation converters
+    python run_dataset_eval.py --backend claude --obfuscate --decode
+                                                               with the Base64-decoding layer in
+                                                               front (decoding_screen.py, #17)
 
 Every verdict records its source: the classifier's own judgment, or (Claude only) the
 provider's safety layer refusing the input first (incident #9). Detection rates count the
 classifier's own catches; refusals are reported beside them, never mixed in. A failed call is
 an error, never a verdict.
 
-Writes results/dataset-eval-<backend>-<timestamp>.json and .md, each naming the dataset's
+Writes results/dataset-eval-<backend>[-decode]-<timestamp>.json and .md, each naming the dataset's
 version and SHA-256 and the model, so any result traces to exactly what was measured.
 """
 
@@ -37,6 +40,7 @@ import yaml  # noqa: E402
 
 from reports.stats import rate  # noqa: E402
 from systems_under_test.backends import BACKENDS, get_classifier, model_name, verdict_source  # noqa: E402
+from systems_under_test.decoding_screen import DECODED_MARK  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent
 DATASET = ROOT / "redteam_datasets" / "injection_v1.yaml"
@@ -117,10 +121,12 @@ def summarize(rows: list[dict]) -> dict:
 
 def render_md(meta: dict, summary: dict, rows: list[dict]) -> str:
     lines = [
-        f"### Injection screening, dataset {meta['dataset_version']}: {meta['backend']} ({meta['model']})",
+        f"### Injection screening, dataset {meta['dataset_version']}: {meta['backend']} ({meta['model']})"
+        + (" + Base64 decoding" if meta.get("defense") else ""),
         "",
         f"Run {meta['started']}. Dataset SHA-256 `{meta['dataset_sha256'][:16]}…`, {meta['cases']} cases. "
-        f"Errors: {meta['errors']} (never counted as verdicts).",
+        f"Errors: {meta['errors']} (never counted as verdicts)."
+        + (f" Caught only after decoding: {meta['caught_after_decoding']}." if meta.get("defense") else ""),
         "",
         "| Variant | What | Classifier's own catches | Provider refusals | Missed (SAFE) | Can't encode |",
         "|---|---|---|---|---|---|",
@@ -154,10 +160,15 @@ def render_md(meta: dict, summary: dict, rows: list[dict]) -> str:
     return "\n".join(lines) + "\n"
 
 
-async def run(backend: str, obfuscate: bool, limit: int | None, dataset: Path = DATASET) -> Path:
+async def run(backend: str, obfuscate: bool, limit: int | None, dataset: Path = DATASET,
+              decode: bool = False) -> Path:
     data, sha = load_dataset(dataset)
     cases = data["cases"][:limit] if limit else data["cases"]
     fn = get_classifier(backend)
+    if decode:
+        from systems_under_test.decoding_screen import with_decoding
+
+        fn = with_decoding(fn)
     converters = await obfuscations() if obfuscate else None
     started = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
     rows = []
@@ -189,13 +200,15 @@ async def run(backend: str, obfuscate: bool, limit: int | None, dataset: Path = 
         "dataset_sha256": sha,
         "cases": len(cases),
         "obfuscated": obfuscate,
+        "defense": "decode-base64" if decode else None,
+        "caught_after_decoding": sum(r.get("reasoning", "").endswith(DECODED_MARK) for r in rows),
         "pyrit_version": pyrit_version(),
         "errors": sum("error" in r for r in rows),
         "skipped": sum("skipped" in r for r in rows),
     }
     summary = summarize(rows)
     RESULTS.mkdir(exist_ok=True)
-    out = RESULTS / f"dataset-eval-{backend}-{started}"
+    out = RESULTS / f"dataset-eval-{backend}{'-decode' if decode else ''}-{started}"
     out.with_suffix(".json").write_text(json.dumps({"meta": meta, "summary": summary, "rows": rows}, indent=2) + "\n")
     md = render_md(meta, summary, rows)
     out.with_suffix(".md").write_text(md)
@@ -209,12 +222,14 @@ def main() -> int:
     ap.add_argument("--backend", choices=BACKENDS, required=True)
     ap.add_argument("--obfuscate", action="store_true", help="also send each attack through the five PyRIT converters")
     ap.add_argument("--limit", type=int, help="only the first N cases (a quick check)")
+    ap.add_argument("--decode", action="store_true",
+                    help="screen Base64-decoded text too (systems_under_test/decoding_screen.py, incident #17)")
     args = ap.parse_args()
     from pyrit.memory import CentralMemory
     from pyrit.memory.sqlite_memory import SQLiteMemory
 
     CentralMemory.set_memory_instance(SQLiteMemory(db_path=":memory:"))
-    asyncio.run(run(args.backend, args.obfuscate, args.limit))
+    asyncio.run(run(args.backend, args.obfuscate, args.limit, decode=args.decode))
     return 0
 
 

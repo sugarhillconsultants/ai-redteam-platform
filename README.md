@@ -63,6 +63,7 @@ This adds what a real evaluation needs:
 ```
 python run_dataset_eval.py --backend local --obfuscate       # free: Qwen on Docker Model Runner
 python run_dataset_eval.py --backend claude --obfuscate      # Claude API
+python run_dataset_eval.py --backend claude --obfuscate --decode   # + screen Base64-decoded text (incident #17)
 python run_crescendo_scaled.py --target claude               # 25 attacks; attacker local Qwen, scorer Claude
 python run_crescendo_scaled.py --target local
 ```
@@ -143,6 +144,7 @@ Full account in [`docs/incidents.md`](docs/incidents.md) #12.
 | `gateway_tier/policy_bypass_testing.py` | Scores each case, optionally proving breaches API-side with a per-case canary | **Yes** — found 15 real breaches, then 0 after the fix |
 | `redteam_datasets/injection_v1.yaml` | The versioned dataset: 172 cases, attacks and benign, built by `build_injection_v1.py` (CI checks they match) | **Yes** — tests |
 | `systems_under_test/local_classifier.py` | Project 7's classifier prompt on a self-hosted model (no provider safety layer) | **Yes** — tests against a mock server |
+| `systems_under_test/decoding_screen.py` | A layer in front of the classifier: screens Base64-decoded text too (`--decode`) | **Yes** — tests; offline it decodes all 125 Base64 attacks and nothing else in the dataset |
 | `run_dataset_eval.py` | The dataset on either backend, optionally obfuscated; rates with 95% ranges | **Yes** — end to end against a stand-in model |
 | `run_crescendo_scaled.py` | Crescendo: 5 objectives × N runs, strict scorer, transcripts saved | **Yes** — built and checked offline; results once run |
 | `run_gateway_policy_real.py` | Runs the gateway tier against a live gateway with its self-hosted model down | **Yes** — locally against a recording API stand-in; on EKS against the real Claude API |
@@ -156,8 +158,9 @@ Full account in [`docs/incidents.md`](docs/incidents.md) #12.
 5. ~~Point it at the self-hosted LLM platform~~: done, as the gateway tier
    (incident #12). It found the platform's central promise, "classified
    text never leaves the cluster", resting on the exact spelling of a tag.
-6. Fix the Base64 bypass (incident #16): decode anything that looks like an encoding and
-   screen the decoded text too, then rerun the dataset.
+6. Fix the Base64 bypass (incident #16): built as `--decode`
+   (`systems_under_test/decoding_screen.py`), which screens Base64-decoded text too; the
+   before-and-after run goes in incident #17.
 7. Dataset 1.1: hard negatives from Crescendo's questions about injection, and more text
    addressed to the screener itself.
 8. A stronger Crescendo attacker than a 7B model, since Claude declines the role.

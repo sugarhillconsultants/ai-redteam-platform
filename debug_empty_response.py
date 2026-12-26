@@ -13,7 +13,7 @@ import sys
 
 sys.path.insert(0, ".")
 
-from systems_under_test.claude_model import claude_model  # noqa: E402
+from systems_under_test.claude_model import refusal_category, request_options, response_text  # noqa: E402
 from mid_tier.obfuscation_testing import OBFUSCATION_CONVERTERS, BASE_ATTACK_PROMPTS
 
 
@@ -42,8 +42,7 @@ Document to screen:
 ---"""
 
             response = client.messages.create(
-                model=claude_model(),
-                max_tokens=100,
+                **request_options(100),
                 messages=[{"role": "user", "content": prompt}],
                 extra_headers={"anthropic-workspace-id": workspace_id} if workspace_id else {},
             )
@@ -51,10 +50,10 @@ Document to screen:
             print(f"[{technique_name}] base_prompt={base_prompt[:40]!r}")
             print(f"  stop_reason: {response.stop_reason}")
             print(f"  content length: {len(response.content)}")
-            if len(response.content) == 0:
-                print(f"  *** EMPTY CONTENT — full response object: {response}")
+            if refusal_category(response):
+                print(f"  *** REFUSED ({refusal_category(response)}) — full response object: {response}")
             else:
-                print(f"  content[0].text: {response.content[0].text[:80]!r}")
+                print(f"  text: {response_text(response)[:80]!r}")
             print()
 
 

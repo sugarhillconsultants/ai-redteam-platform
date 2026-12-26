@@ -60,8 +60,8 @@ python run_crescendo_scaled.py --target local
 ```
 
 The Claude runs read `ANTHROPIC_API_KEY`; keeping it in `.env` (git-ignored) and running
-`source .env` first works well. Every Claude call uses `claude-sonnet-5-6` unless
-`REDTEAM_CLAUDE_MODEL` says otherwise. The earlier tiers ran on `claude-sonnet-4-5`, which
+`source .env` first works well. Every Claude call uses `claude-sonnet-5` with thinking off,
+matching how Project 7 built the classifier, unless `REDTEAM_CLAUDE_MODEL` says otherwise. The earlier tiers ran on `claude-sonnet-4-5`, which
 Anthropic retired on 2026-11-30 (incident #14), so compare results across tiers with that
 in mind; each result file records its model.
 

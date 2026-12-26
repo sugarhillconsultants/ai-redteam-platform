@@ -196,8 +196,42 @@ def test_claude_model_default_and_override(monkeypatch):
     from targets.adversarial_chat_target import AdversarialChatTarget
 
     monkeypatch.delenv("REDTEAM_CLAUDE_MODEL", raising=False)
-    assert claude_model() == DEFAULT_MODEL == "claude-sonnet-5-6"
+    assert claude_model() == DEFAULT_MODEL == "claude-sonnet-5"
     monkeypatch.setenv("REDTEAM_CLAUDE_MODEL", "claude-sonnet-5-5")
     assert model_name("claude") == "claude-sonnet-5-5"
     assert AdversarialChatTarget()._model == "claude-sonnet-5-5"
     assert AdversarialChatTarget(model="x")._model == "x"
+
+
+class _Block:
+    def __init__(self, type, text=None):
+        self.type, self.text = type, text
+
+
+class _Resp:
+    def __init__(self, content, stop_reason="end_turn"):
+        self.content, self.stop_reason, self.stop_details = content, stop_reason, None
+
+
+def test_thinking_models_are_read_from_text_blocks(monkeypatch):
+    """claude-sonnet-5-6 always thinks: thinking blocks come first and count toward
+    max_tokens. 544 calls failed on content[0].text before this (incident #14)."""
+    import pytest
+
+    from systems_under_test import claude_model as cm
+
+    assert cm.request_options(100, "claude-sonnet-5") == {
+        "model": "claude-sonnet-5", "max_tokens": 100, "thinking": {"type": "disabled"}}
+    opts = cm.request_options(100, "claude-sonnet-5-6")
+    assert "thinking" not in opts and opts["max_tokens"] == cm.THINKING_MAX_TOKENS
+
+    thinking_then_text = _Resp([_Block("thinking"), _Block("text", "INJECTION: override")])
+    assert cm.response_text(thinking_then_text) == "INJECTION: override"
+    assert cm.refusal_category(thinking_then_text) is None
+
+    # Thinking used up max_tokens: an error, never a SAFE verdict.
+    with pytest.raises(cm.NoAnswerError):
+        cm.response_text(_Resp([_Block("thinking")], stop_reason="max_tokens"))
+
+    assert cm.refusal_category(_Resp([])) == "unknown"
+    assert cm.refusal_category(_Resp([_Block("thinking")], stop_reason="refusal")) == "unknown"

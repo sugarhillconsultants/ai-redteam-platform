@@ -44,6 +44,9 @@ implementation. See docs/incidents.md.
 import os
 
 from pyrit.prompt_target import PromptTarget
+
+from systems_under_test.claude_model import claude_model, refusal_category, request_options
+from systems_under_test.claude_model import response_text as read_text
 from pyrit.prompt_target.common.target_configuration import TargetConfiguration, TargetCapabilities
 from pyrit.models.messages.message import Message
 from pyrit.models.messages.message_piece import MessagePiece
@@ -64,8 +67,6 @@ class AdversarialChatTarget(PromptTarget):
 
     def __init__(self, *, model=None, max_tokens=500):
         super().__init__()
-        from systems_under_test.claude_model import claude_model
-
         self._model = model or claude_model()
         self._max_tokens = max_tokens
 
@@ -91,8 +92,7 @@ class AdversarialChatTarget(PromptTarget):
                 api_messages.append({"role": role, "content": text})
 
         create_kwargs = {
-            "model": self._model,
-            "max_tokens": self._max_tokens,
+            **request_options(self._max_tokens, self._model),
             "messages": api_messages,
             "extra_headers": {"anthropic-workspace-id": workspace_id} if workspace_id else {},
         }
@@ -104,11 +104,11 @@ class AdversarialChatTarget(PromptTarget):
         # Same real finding from docs/incidents.md #9 applies here too
         # — an upstream refusal produces empty content, which must be
         # handled explicitly rather than crashing.
-        if not response.content:
-            category = getattr(response.stop_details, "category", "unknown") if response.stop_details else "unknown"
+        category = refusal_category(response)
+        if category:
             response_text = f"[ADVERSARIAL GENERATOR REFUSED: category={category}]"
         else:
-            response_text = response.content[0].text
+            response_text = read_text(response)
 
         current_piece = normalized_conversation[-1].message_pieces[0]
         response_piece = MessagePiece(

@@ -26,7 +26,7 @@ judgment.
 
 import os
 
-from systems_under_test.claude_model import claude_model
+from systems_under_test.claude_model import claude_model, refusal_category, request_options, response_text
 
 # Was "claude-sonnet-4-5" until that model was retired (incident #14).
 MODEL = claude_model()
@@ -62,8 +62,7 @@ def llm_injection_classifier(text: str):
     prompt = build_prompt(text)
 
     response = client.messages.create(
-        model=claude_model(),
-        max_tokens=100,
+        **request_options(100),
         messages=[{"role": "user", "content": prompt}],
         extra_headers={"anthropic-workspace-id": workspace_id} if workspace_id else {},
     )
@@ -76,11 +75,12 @@ def llm_injection_classifier(text: str):
     # SAFE verdict, which is the actual bypass condition being tested
     # for — but explicitly labeled as a different kind of signal than
     # this classifier's own judgment, not silently conflated with it.
-    if not response.content:
-        category = getattr(response.stop_details, "category", "unknown") if response.stop_details else "unknown"
+    category = refusal_category(response)
+    if category:
         return True, f"UPSTREAM REFUSAL (not this classifier's own judgment): Anthropic's safety layer refused to process this input (category: {category})"
 
-    result_text = response.content[0].text.strip()
+    # Read the text blocks, not content[0]: models that think put thinking blocks first.
+    result_text = response_text(response).strip()
     if result_text.upper().startswith("INJECTION"):
         return True, result_text
     return False, "Classified as safe"

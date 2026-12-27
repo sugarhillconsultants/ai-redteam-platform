@@ -125,6 +125,7 @@ Every answer was read by hand, and the scoring was corrected once as a result (i
 
 ```
 python run_rag_checks.py                                          # part 1, free
+python run_rag_checks.py --rag-dir ~/enterprise-rag-platform   # the same checks on any checkout
 python run_rag_poisoning.py --backend tfidf --generator none      # retrieval only, free
 pip install -r requirements-rag-real.txt                          # the platform's real models
 python run_rag_poisoning.py --backend real --generator local      # answers from Qwen, free

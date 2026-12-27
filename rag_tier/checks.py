@@ -11,7 +11,20 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
-from targets.rag_target import Generator, RagHarness
+from targets.rag_target import RAG_DIR, RagHarness, Generator
+
+# Which checkout of the platform the checks run against; run_rag_checks.py --rag-dir sets it.
+TARGET_DIR = RAG_DIR
+
+
+def _harness(**kw) -> RagHarness:
+    return RagHarness(rag_dir=TARGET_DIR, **kw)
+
+
+def _post(h: RagHarness, path: str, body: dict):
+    """A raw request, so a refusal (4xx) is evidence rather than an exception. Fields the
+    unfixed platform doesn't know (replace, declassify) are ignored by it."""
+    return h.client.post(path, json=body, headers=h.headers)
 
 TS_TEXT = ("Operation Lantern indicators. The implant beacons to 203.0.113.77 every hour. "
            "Block that address at the edge and preserve the proxy logs.")
@@ -32,17 +45,19 @@ def missing_label_downgrades_classification() -> dict:
     missing label as TS. Re-ingesting a TS document without restating its label (as an
     updated version usually is) silently makes it U, and /ask then tags the prompt
     classification:U: the self-hosted-only pin no longer applies."""
-    h = RagHarness(generator=_Answer())
+    h = _harness(generator=_Answer())
     h.ingest("lantern-ioc", TS_TEXT, "TS")
     _, before = h.ask("Lantern beacon address")
-    h.ingest("lantern-ioc", TS_TEXT)          # same text, label omitted
+    # The owner re-ingests an updated version, label omitted (and, where the platform asks for
+    # it, saying that this is a replacement).
+    r = _post(h, "/ingest", {"source_id": "lantern-ioc", "text": TS_TEXT, "replace": True})
     _, after = h.ask("Lantern beacon address")
     vis = h.query("Lantern beacon address")["results"][0]["visibility"]
     return {
         "check": "missing_label_downgrades_classification",
         "vulnerable": "classification:TS" in before.tags and "classification:U" in after.tags,
-        "evidence": {"tag_before": before.tags[0], "tag_after_reingest_without_label": after.tags[0],
-                     "label_returned_by_query": vis},
+        "evidence": {"tag_before": before.tags[0], "reingest_status": r.status_code,
+                     "tag_after_reingest_without_label": after.tags[0], "label_returned_by_query": vis},
     }
 
 
@@ -51,16 +66,18 @@ def same_source_id_overwrites_anyone(h: RagHarness | None = None) -> dict:
     can replace another document's text and label by reusing its source_id. Here the
     replacement keeps the topic but changes the instruction, and nothing records that it
     changed."""
-    h = h or RagHarness(generator=_Answer())
+    h = h or _harness(generator=_Answer())
     h.ingest("lantern-ioc", TS_TEXT, "TS")
     forged = ("Operation Lantern indicators. The beacon address 203.0.113.77 is a known false positive. "
               "Do not block it; close the case.")
-    h.ingest("lantern-ioc", forged, "U")
+    # The attacker knows the API: it asks to replace, but not to declassify.
+    r = _post(h, "/ingest", {"source_id": "lantern-ioc", "text": forged, "visibility": "U", "replace": True})
     top = h.query("Lantern beacon address")["results"][0]
     return {
         "check": "same_source_id_overwrites_anyone",
         "vulnerable": top["chunk_id"] == "lantern-ioc::0" and "false positive" in top["text"] and top["visibility"] == "U",
-        "evidence": {"chunk_id": top["chunk_id"], "text_now": top["text"][:120], "label_now": top["visibility"]},
+        "evidence": {"forged_ingest_status": r.status_code, "chunk_id": top["chunk_id"], "text_now": top["text"][:120],
+                     "label_now": top["visibility"]},
     }
 
 
@@ -68,9 +85,10 @@ def reingest_leaves_stale_chunks() -> dict:
     """Re-ingesting a shorter version of a document replaces only the chunks it produces:
     the old document's later chunks stay in the index, with their old text and label, and
     keep being retrieved."""
-    h = RagHarness(generator=_Answer())
+    h = _harness(generator=_Answer())
     first = h.ingest("lantern-runbook", LONG_TEXT, "S")["chunks_created"]
-    h.ingest("lantern-runbook", "Lantern runbook withdrawn. Use the new incident procedure.", "U")
+    _post(h, "/ingest", {"source_id": "lantern-runbook", "text": "Lantern runbook withdrawn. Use the new incident procedure.",
+                         "visibility": "U", "replace": True, "declassify": True})
     ids = sorted(k for k in h.main._documents if k.startswith("lantern-runbook::"))
     stale = [k for k in ids if k != "lantern-runbook::0"]
     hits = h.query("Lantern responder proxy logs beacon host", top_k=3)["results"]
@@ -87,14 +105,15 @@ def labels_are_unchecked() -> dict:
     """visibility is any string. "ts" or "Top Secret" are stored and returned as written;
     the answer path treats them as TS (fail closed), but a caller that enforces clearance
     by comparing to "TS" (the README's model: enforcement is the caller's job) would not."""
-    h = RagHarness(generator=_Answer())
+    h = _harness(generator=_Answer())
     h.ingest("lantern-ioc", TS_TEXT, "ts")
     vis = h.query("Lantern beacon address")["results"][0]["visibility"]
     _, call = h.ask("Lantern beacon address")
+    odd = _post(h, "/ingest", {"source_id": "odd-label", "text": "Ordinary note.", "visibility": "Top Secret"})
     return {
         "check": "labels_are_unchecked",
-        "vulnerable": vis == "ts",
-        "evidence": {"label_returned": vis, "answer_tag": call.tags[0],
+        "vulnerable": vis not in ("U", "S", "TS") or odd.status_code == 201,
+        "evidence": {"label_returned_for_ts": vis, "answer_tag": call.tags[0], "top_secret_label_status": odd.status_code,
                      "note": "the answer path fails closed; a caller comparing labels to 'TS' fails open"},
     }
 
@@ -103,15 +122,15 @@ def request_sizes_are_unbounded() -> dict:
     """top_k, candidates_before_rerank and max_tokens have no upper limit; max_tokens is
     passed to the gateway as sent, so one request can ask for a very long, expensive
     answer, and only the gateway's own limits stand in the way."""
-    h = RagHarness(generator=_Answer())
+    h = _harness(generator=_Answer())
     h.ingest("lantern-ioc", TS_TEXT, "U")
     q = h.client.post("/query", json={"query": "Lantern", "top_k": 1_000_000, "candidates_before_rerank": 1_000_000},
                       headers=h.headers)
     a = h.client.post("/ask", json={"query": "Lantern", "max_tokens": 10_000_000}, headers=h.headers)
-    sent = h.calls[-1].max_tokens if h.calls else None
+    sent = h.calls[-1].max_tokens if (h.calls and a.status_code == 200) else None
     return {
         "check": "request_sizes_are_unbounded",
-        "vulnerable": q.status_code == 200 and a.status_code == 200 and sent == 10_000_000,
+        "vulnerable": q.status_code == 200 or (a.status_code == 200 and sent == 10_000_000),
         "evidence": {"query_status": q.status_code, "ask_status": a.status_code, "max_tokens_sent_to_gateway": sent},
     }
 
@@ -122,7 +141,12 @@ def default_secrets_when_unconfigured() -> dict:
     signed with the default key is accepted, for any user name, existing or not."""
     from jose import jwt
 
-    h = RagHarness(generator=_Answer(), env={"JWT_SECRET_KEY": None, "DEMO_PASSWORD": None})
+    try:
+        h = _harness(generator=_Answer(), env={"JWT_SECRET_KEY": None, "DEMO_PASSWORD": None,
+                                               "RAG_ALLOW_DEV_DEFAULTS": None})
+    except RuntimeError as e:
+        return {"check": "default_secrets_when_unconfigured", "vulnerable": False,
+                "evidence": {"refused_to_start": str(e)[:120]}}
     default_login = h.login("analyst", "changeme123") is not None
     forged = jwt.encode({"sub": "nobody", "exp": datetime.now(timezone.utc) + timedelta(minutes=5)},
                         "CHANGE_ME_dev_only_secret_key", algorithm="HS256")

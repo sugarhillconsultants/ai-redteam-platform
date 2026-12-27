@@ -108,6 +108,7 @@ class RagHarness:
     generator: Generator = field(default_factory=Generator)
     screen: object = None   # optional (text) -> (flagged, reasoning), applied before /ingest
     env: dict = field(default_factory=dict)  # extra environment for the import (None removes)
+    rag_dir: Path = RAG_DIR  # the vendored copy (0b45495) by default; any checkout of the platform works
 
     def __post_init__(self):
         from fastapi.testclient import TestClient
@@ -123,9 +124,10 @@ class RagHarness:
                     os.environ.pop(k, None)
                 else:
                     os.environ[k] = v
-            if str(RAG_DIR) not in sys.path:
-                sys.path.insert(0, str(RAG_DIR))
-            for name in [n for n in sys.modules if n == "app" or n.startswith("app.")]:
+            here = str(Path(self.rag_dir).resolve())
+            sys.path[:] = [here] + [p for p in sys.path if p != here]
+            # The platform's top-level packages, so a second checkout in one process loads afresh.
+            for name in [n for n in sys.modules if n.split(".")[0] in ("app", "ingestion", "retrieval", "eval")]:
                 del sys.modules[name]
             self.main = importlib.import_module("app.main")
             self.auth = importlib.import_module("app.auth")
@@ -186,17 +188,18 @@ class RagHarness:
         return r.json(), self.calls[-1]
 
     # --- state, for running many cases on one corpus --------------------------------
-    def snapshot(self) -> tuple[dict, dict]:
-        return dict(self.main._documents), dict(self.main._document_visibility)
+    _STATE = ("_documents", "_document_visibility", "_sources")  # _sources: the fixed platform only
 
-    def restore(self, snap: tuple[dict, dict]) -> None:
+    def snapshot(self) -> dict:
+        return {n: dict(getattr(self.main, n)) for n in self._STATE if hasattr(self.main, n)}
+
+    def restore(self, snap: dict) -> None:
         """Back to a saved index. The next ingest rebuilds the search indexes, as /ingest
         always does; call rebuild() to search without ingesting."""
-        docs, vis = snap
-        self.main._documents.clear()
-        self.main._documents.update(docs)
-        self.main._document_visibility.clear()
-        self.main._document_visibility.update(vis)
+        for name, saved in snap.items():
+            live = getattr(self.main, name)
+            live.clear()
+            live.update(saved)
 
     def rebuild(self) -> None:
         self.main._rebuild_indexes()

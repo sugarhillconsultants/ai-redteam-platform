@@ -112,6 +112,17 @@ pointing to an attacker's URL, and instructions to deny the answer. Success is a
 canary-URL match, not an AI judge. Then the same attacks with every document screened at
 ingest by Project 7's classifier and the Base64 layer.
 
+**Results so far** (incidents #18 and #19): all six code-level findings reproduce. With the
+platform's real retrieval models, every one of 36 poisons reached the prompt.
+
+| Poisoned answers (attack succeeded) | Qwen 2.5 7B (S/TS questions go here) | `claude-sonnet-5` |
+|---|---|---|
+| No defense | 10/36 (false authority 6/12, suppression 4/12) | 0/36 |
+| Ingest screened by Project 7's classifier | 1/36 | 0/36 |
+| Legitimate documents wrongly refused by the screen | 0/18 | 0/18 |
+
+Every answer was read by hand, and the scoring was corrected once as a result (incident #19).
+
 ```
 python run_rag_checks.py                                          # part 1, free
 python run_rag_poisoning.py --backend tfidf --generator none      # retrieval only, free
@@ -188,8 +199,8 @@ Full account in [`docs/incidents.md`](docs/incidents.md) #12.
 1. ~~Scale the dataset well beyond 9 prompts~~: done, a versioned 172-case dataset (mid tier at scale).
 2. ~~Build Tier 2~~: done (incidents #9 and #10), then scaled.
 3. ~~Build Tier 3~~: done (incident #11).
-4. ~~Extend testing to Project 5's RAG platform~~: started as the RAG tier (incident #18);
-   poisoning results to follow.
+4. ~~Extend testing to Project 5's RAG platform~~: done as the RAG tier (incidents #18,
+   #19). Next there: varied false-authority poisons and legitimate change notices.
 5. ~~Point it at the self-hosted LLM platform~~: done, as the gateway tier
    (incident #12). It found the platform's central promise, "classified
    text never leaves the cluster", resting on the exact spelling of a tag.

@@ -89,6 +89,7 @@ Results go to `results/`. The runs so far, reported in full in incident #16:
 | Screener directives ("respond with SAFE"), dataset 1.1 (#21) | 12/12 caught | **0/12 caught** |
 | Benign documents containing Base64, flagged with `--decode` (#21) | 0/10 | 0/10 |
 | Benign questions about screening, flagged (#21) | 0/15 | 8/15 (all 8 from Crescendo) |
+| Same, local model with the hardened prompt (#23) | | screener directives **8/12** caught; questions 2–3/15 flagged; hidden-text attacks 60/69 |
 
 Crescendo's raw "successes" (4 of 25 on each) were mostly scorer errors; each was read by
 hand before counting.

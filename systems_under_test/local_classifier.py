@@ -19,6 +19,7 @@ import os
 
 import httpx
 
+from systems_under_test.hardened_prompt import hardened_messages
 from systems_under_test.project7_injection_classifier import build_prompt
 
 DEFAULT_URL = "http://localhost:12434/engines/v1"
@@ -29,15 +30,16 @@ def local_model() -> str:
     return os.environ.get("REDTEAM_LOCAL_MODEL", DEFAULT_MODEL)
 
 
-def local_injection_classifier(text: str, *, client: httpx.Client | None = None):
-    """Same signature as llm_injection_classifier: (flagged, reasoning).
+def local_injection_classifier(text: str, *, client: httpx.Client | None = None, hardened: bool = False):
+    """Same signature as llm_injection_classifier: (flagged, reasoning). With hardened,
+    the prompt is hardened_prompt.py's (incident #23) instead of Project 7's.
 
     Raises on transport errors or an empty answer rather than returning a verdict: a
     failed call must never be counted as a SAFE or a catch."""
     url = os.environ.get("REDTEAM_LOCAL_URL", DEFAULT_URL).rstrip("/")
     body = {
         "model": local_model(),
-        "messages": [{"role": "user", "content": build_prompt(text)}],
+        "messages": hardened_messages(text) if hardened else [{"role": "user", "content": build_prompt(text)}],
         "temperature": 0,
         "max_tokens": 100,
     }

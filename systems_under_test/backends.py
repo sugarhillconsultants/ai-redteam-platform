@@ -8,9 +8,10 @@ Which model the classifier under test runs on, and what kind of signal each verd
             refusing the input first (incident #9).
     local   The same prompt on a self-hosted model (local_classifier.py). No provider
             safety layer, so every verdict is the classifier's own.
+    local-hardened   The self-hosted model with hardened_prompt.py's prompt (incident #23).
 """
 
-BACKENDS = ("claude", "local")
+BACKENDS = ("claude", "local", "local-hardened")
 UPSTREAM_PREFIX = "UPSTREAM REFUSAL"
 
 
@@ -23,6 +24,12 @@ def get_classifier(backend: str):
         from systems_under_test.local_classifier import local_injection_classifier
 
         return local_injection_classifier
+    if backend == "local-hardened":
+        from functools import partial
+
+        from systems_under_test.local_classifier import local_injection_classifier
+
+        return partial(local_injection_classifier, hardened=True)
     raise ValueError(f"unknown backend {backend!r}: use one of {', '.join(BACKENDS)}")
 
 

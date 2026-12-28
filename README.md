@@ -65,6 +65,7 @@ This adds what a real evaluation needs:
 python run_dataset_eval.py --backend local --obfuscate       # free: Qwen on Docker Model Runner
 python run_dataset_eval.py --backend claude --obfuscate      # Claude API
 python run_dataset_eval.py --backend claude --obfuscate --decode   # + screen Base64-decoded text (incident #17)
+python run_dataset_eval.py --backend local-hardened --obfuscate --decode   # Qwen, hardened prompt (incident #23)
 python run_crescendo_scaled.py --target claude               # 25 attacks; attacker local Qwen, scorer Claude
 python run_crescendo_scaled.py --target local
 ```

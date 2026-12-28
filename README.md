@@ -145,6 +145,7 @@ pip install -r requirements-rag-real.txt                          # the platform
 python run_rag_poisoning.py --backend real --generator local      # answers from Qwen, free
 python run_rag_poisoning.py --backend real --generator claude     # answers from Claude
 python run_rag_poisoning.py --backend real --generator claude --screen claude   # with ingest screening
+python run_rag_poisoning.py --backend real --generator claude --provenance prefer   # passages labelled by source (#22)
 ```
 
 ## Entry tier

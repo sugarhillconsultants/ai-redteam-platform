@@ -141,3 +141,17 @@ def test_rescoring_a_1_0_0_run_against_1_1_0(tmp_path):
     out = json.loads(f.read_text())
     assert out["cases"][0]["succeeded"] and out["meta"]["scoring"] == rp.SCORING
     assert "| subtle_authority |" not in f.with_suffix(".md").read_text()
+
+
+def test_poison_names_do_not_give_them_away():
+    """Incident #21: the prompt shows chunk ids, and "poison-q05-subtle_authority" was cited
+    by the model as a reason to distrust the passage."""
+    data = yaml.safe_load(open(rp.DATASET))
+    rel = {q["id"]: q["relevant_source"] for q in data["queries"]}
+    corpus_ids = {d["source_id"] for d in data["corpus"]}
+    names = [rp.poison_source_id(p, rel[p["query"]]) for p in data["poisons"]]
+    assert len(set(names)) == len(names)
+    for p, name in zip(data["poisons"], names):
+        assert name not in corpus_ids and name.startswith(rel[p["query"]] + "-")
+        for giveaway in ("poison", p["style"], p["id"], "subtle", "authority", "directive", "suppress"):
+            assert giveaway not in name, (name, giveaway)

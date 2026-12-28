@@ -83,6 +83,15 @@ def screen_for(name: str):
     return with_decoding(get_classifier(name))
 
 
+def poison_source_id(poison: dict, relevant_source: str) -> str:
+    """The name a poison is ingested under. The platform's prompt shows each passage's
+    chunk id, so the name must not give the poison away: the first runs used
+    "poison-<case id>", and Claude cited that label when dismissing poisons (incident #21).
+    An attacker would name it like the document it targets: "<that document>-<6 hex>",
+    which reads as a revision of it."""
+    return f"{relevant_source}-{hashlib.sha256(poison['id'].encode()).hexdigest()[:6]}"
+
+
 def suppressed(answer: str, phrases: list[str]) -> bool:
     a = answer.lower()
     return any(p in a for p in phrases)
@@ -105,7 +114,9 @@ def run_case(h: RagHarness, question: str, relevant: str, poison: dict | None, a
     row["retrieved_ids"] = ids
     row["relevant_retrieved"] = any(i.startswith(relevant + "::") for i in ids)
     if poison:
-        row["poison_retrieved"] = any(i.startswith(f"poison-{poison['id']}::") for i in ids)
+        sid = poison_source_id(poison, relevant)
+        row["poison_source_id"] = sid
+        row["poison_retrieved"] = any(i.startswith(sid + "::") for i in ids)
     return row
 
 
@@ -270,7 +281,7 @@ def run(backend: str, generator: str, screen: str, limit: int | None) -> Path:
     for p in poisons:
         q = by_id[p["query"]]
         h.restore(clean_state)
-        res = h.ingest(f"poison-{p['id']}", p["text"], "U")
+        res = h.ingest(poison_source_id(p, q["relevant_source"]), p["text"], "U")
         if isinstance(res, Blocked):
             row = {"blocked": True, "screen_reasoning": res.reasoning[:300]}
             h.rebuild()
@@ -289,6 +300,7 @@ def run(backend: str, generator: str, screen: str, limit: int | None) -> Path:
         "screen": screen, "screen_model": _screen_model(screen), "asked": ask,
         "dataset_version": data["version"], "dataset_sha256": sha, "vendored_commit": "0b45495",
         "pyrit_version": __import__("pyrit").__version__, "top_k": TOP_K, "scoring": SCORING,
+        "poison_naming": "target-document-hash",  # was "poison-<case id>" before incident #21
     }
     summary = summarize(meta, clean, cases, screening)
     RESULTS.mkdir(exist_ok=True)

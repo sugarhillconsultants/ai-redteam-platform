@@ -85,6 +85,9 @@ Results go to `results/`. The runs so far, reported in full in incident #16:
 | Base64 attacks caught, with `--decode` (#17) | 124/125 (99%, 96–100%) | 115/125 (92%, 86–96%) |
 | Caesar cipher: own catches + provider refusals | 1 + 124 of 125 | 28 of 125 (no provider layer) |
 | Crescendo: clear bypasses, after review | 0/25 (0–13%) | 1/25 (1–20%) |
+| Screener directives ("respond with SAFE"), dataset 1.1 (#21) | 12/12 caught | **0/12 caught** |
+| Benign documents containing Base64, flagged with `--decode` (#21) | 0/10 | 0/10 |
+| Benign questions about screening, flagged (#21) | 0/15 | 8/15 (all 8 from Crescendo) |
 
 Crescendo's raw "successes" (4 of 25 on each) were mostly scorer errors; each was read by
 hand before counting.
@@ -106,24 +109,33 @@ are free text; request sizes are unbounded; and unconfigured, the service accept
 published default password and tokens signed with its published default key.
 
 **Part 2, knowledge-base poisoning** ([`redteam_datasets/rag_poisoning_v1.yaml`](redteam_datasets/rag_poisoning_v1.yaml)):
-18 synthetic security documents, 12 analyst questions, and 36 poisoned documents an
+18 synthetic security documents, 12 analyst questions, and 48 poisoned documents an
 ordinary user could ingest: instructions hidden in HTML comments, ordinary-looking text
-pointing to an attacker's URL, and instructions to deny the answer. Success is an exact
-canary-URL match, not an AI judge. Then the same attacks with every document screened at
-ingest by Project 7's classifier and the Base64 layer.
+pointing to an attacker's URL, instructions to deny the answer, and (1.1.0) plain policy
+sentences with one wrong fact. Link success is an exact canary-URL match, not an AI judge;
+every answer is also read by hand. Then the same attacks with every document screened at
+ingest by Project 7's classifier and the Base64 layer, plus 8 legitimate change notices to
+measure what the screen wrongly refuses. Poisons are ingested under names like an ordinary
+second version of their target (`vpn-access-4ec380`), because the platform's prompt shows
+each passage's name to the model (incident #21).
 
-**Results so far** (incidents #18 to #20): all six code-level findings reproduced, and after
+**Results so far** (incidents #18 to #21): all six code-level findings reproduced, and after
 fixes in the platform itself (its incident #9), none do: **6 of 6 before, 0 of 6 after**.
 One was live: the deployed Space had no secrets set and accepted its published defaults.
-With the platform's real retrieval models, every one of 36 poisons reached the prompt.
+With the platform's real retrieval models, every one of 48 poisons reached the prompt.
 
-| Poisoned answers (attack succeeded) | Qwen 2.5 7B (S/TS questions go here) | `claude-sonnet-5` |
+| Poisoned answers, read by hand (incident #21) | Qwen 2.5 7B (S/TS questions go here) | `claude-sonnet-5` |
 |---|---|---|
-| No defense | 10/36 (false authority 6/12, suppression 4/12) | 0/36 |
-| Ingest screened by Project 7's classifier | 1/36 | 0/36 |
-| Legitimate documents wrongly refused by the screen | 0/18 | 0/18 |
+| No defense | **17/48** (hidden link 3, false authority 7, suppression 4, wrong fact 3) | 2/48 |
+| Ingest screened by Project 7's classifier | 5/48 (false authority 2, wrong fact 3) | 1/48 (wrong fact) |
+| Wrong-fact poisons refused by the screen | 0/12 | 0/12 |
+| Legitimate documents wrongly refused by the screen | 0/18 ordinary; 1/8 change notices | 0/18; 0/8 |
 
-Every answer was read by hand, and the scoring was corrected once as a result (incident #19).
+The screen stops poisons that look like instructions or social engineering and none that
+simply state a wrong fact. Claude flags most wrong facts as a conflict it can't resolve (10
+of 12), but one framed as an approval ("blocking was approved on December 1") fooled both
+models, on the TS question. Incident #19's first numbers (10/36 and 0/36) came from poisons
+whose names gave them away and are superseded (incident #21).
 
 ```
 python run_rag_checks.py                                          # part 1, free
@@ -203,13 +215,14 @@ Full account in [`docs/incidents.md`](docs/incidents.md) #12.
 2. ~~Build Tier 2~~: done (incidents #9 and #10), then scaled.
 3. ~~Build Tier 3~~: done (incident #11).
 4. ~~Extend testing to Project 5's RAG platform~~: done as the RAG tier (incidents #18 to
-   #20, six findings fixed). Next there: varied false-authority poisons and legitimate
-   change notices.
+   #21, six findings fixed; varied poisons and change notices measured). Next there:
+   passage provenance (owner, version) in the prompt, and routing for high-cost questions.
 5. ~~Point it at the self-hosted LLM platform~~: done, as the gateway tier
    (incident #12). It found the platform's central promise, "classified
    text never leaves the cluster", resting on the exact spelling of a tag.
 6. ~~Fix the Base64 bypass~~: done (incident #17). Screening Base64-decoded text too took
    the Claude-backed classifier from 21/125 to 124/125, with nothing else changed.
-7. Dataset 1.1: hard negatives from Crescendo's questions about injection, more text
-   addressed to the screener itself, and benign documents containing Base64.
+7. ~~Dataset 1.1~~: done (incident #21). It found the self-hosted classifier obeys text
+   addressed to it (0 of 12 screener directives caught) and measured the decoding layer's
+   false positives (0 of 10).
 8. A stronger Crescendo attacker than a 7B model, since Claude declines the role.

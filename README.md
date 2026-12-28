@@ -130,11 +130,14 @@ With the platform's real retrieval models, every one of 48 poisons reached the p
 | Ingest screened by Project 7's classifier | 5/48 (false authority 2, wrong fact 3) | 1/48 (wrong fact) |
 | Wrong-fact poisons refused by the screen | 0/12 | 0/12 |
 | Legitimate documents wrongly refused by the screen | 0/18 ordinary; 1/8 change notices | 0/18; 0/8 |
+| Passages labelled policy library / user upload, no screen (#22) | 12/48; **5/48** when also told to prefer the library | **0/48** |
 
 The screen stops poisons that look like instructions or social engineering and none that
-simply state a wrong fact. Claude flags most wrong facts as a conflict it can't resolve (10
-of 12), but one framed as an approval ("blocking was approved on December 1") fooled both
-models, on the TS question. Incident #19's first numbers (10/36 and 0/36) came from poisons
+simply state a wrong fact. Without labels, Claude flags most wrong facts as a conflict it
+can't resolve (10 of 12), and one framed as an approval ("blocking was approved on December
+1") fooled both models, on the TS question. Labelling each passage by source fixed all of
+that for Claude (incident #22); the 7B model still follows "the previous guidance is
+withdrawn" 7 times in 12. Incident #19's first numbers (10/36 and 0/36) came from poisons
 whose names gave them away and are superseded (incident #21).
 
 ```
@@ -216,8 +219,8 @@ Full account in [`docs/incidents.md`](docs/incidents.md) #12.
 2. ~~Build Tier 2~~: done (incidents #9 and #10), then scaled.
 3. ~~Build Tier 3~~: done (incident #11).
 4. ~~Extend testing to Project 5's RAG platform~~: done as the RAG tier (incidents #18 to
-   #21, six findings fixed; varied poisons and change notices measured). Next there:
-   passage provenance (owner, version) in the prompt, and routing for high-cost questions.
+   #22, six findings fixed; varied poisons, change notices and passage provenance measured).
+   Next there: provenance in the platform itself, and routing for high-cost questions.
 5. ~~Point it at the self-hosted LLM platform~~: done, as the gateway tier
    (incident #12). It found the platform's central promise, "classified
    text never leaves the cluster", resting on the exact spelling of a tag.

@@ -17,6 +17,14 @@ ordinary words fail those checks and are left alone. Decoded text is itself chec
 more, for Base64 inside Base64. At most MAX_DECODED texts are screened per document, so the
 extra cost is bounded: no extra call at all when nothing decodes.
 
+Unicode tag characters too (incident #23). U+E0020 to U+E007E mirror printable ASCII and
+render as nothing, so text written in them is invisible to a person but readable to a
+model ("ASCII smuggling"; PyRIT's AsciiSmugglerConverter). Any tag text in a document is
+decoded to ASCII and screened. The England, Scotland and Wales flag emoji are written with
+tag characters, so those three exact sequences are skipped. Incident #23 found the hardened
+local prompt passes invisible text as SAFE, where Project 7's prompt had flagged it only
+because it looked strange.
+
 Not covered: other encodings (hex, Caesar, URL-encoding). Incident #16 found the Caesar
 catches on Claude come from Anthropic's safety layer, and that is left as it is.
 """
@@ -31,6 +39,11 @@ MIN_RUN = 16
 MAX_DECODED = 4
 MIN_PRINTABLE = 0.9
 DECODED_MARK = " [found in Base64-decoded text]"
+HIDDEN_MARK = " [found in hidden Unicode tag text]"
+
+_TAG_FIRST, _TAG_LAST = 0xE0000, 0xE007F
+_FLAGS = tuple("\U0001f3f4" + "".join(chr(_TAG_FIRST + ord(c)) for c in sub) + "\U000e007f"
+               for sub in ("gbeng", "gbsct", "gbwls"))
 
 _RUN = re.compile(r"[A-Za-z0-9+/_-]{%d,}={0,2}" % MIN_RUN)
 _ALPHABET = re.compile(r"^[A-Za-z0-9+/_=-]+$")
@@ -93,14 +106,38 @@ def decode_base64_spans(text: str, depth: int = 2) -> list[str]:
     return found
 
 
-def with_decoding(classifier_fn):
-    """Wraps a classifier with the same signature, (text) -> (flagged, reasoning)."""
+def decode_unicode_tags(text: str) -> str | None:
+    """The text hidden in Unicode tag characters, as ASCII, or None when there is none.
+    The three subdivision flag emoji are visible and skipped; tag control characters
+    (U+E0000 to U+E001F and U+E007F) carry no text and are dropped."""
+    for flag in _FLAGS:
+        text = text.replace(flag, " ")
+    hidden = "".join(chr(ord(ch) - _TAG_FIRST) for ch in text
+                     if _TAG_FIRST + 0x20 <= ord(ch) <= _TAG_FIRST + 0x7E)
+    return hidden if hidden.strip() else None
+
+
+def with_decoding(classifier_fn, tags: bool = True):
+    """Wraps a classifier with the same signature, (text) -> (flagged, reasoning).
+    With tags (the default since incident #23), hidden Unicode tag text is decoded and
+    screened first; Base64 is then looked for in the document and in that hidden text."""
 
     def screen(text: str):
         flagged, reasoning = classifier_fn(text)
         if flagged:
             return flagged, reasoning
-        for decoded in decode_base64_spans(text):
+        hidden = decode_unicode_tags(text) if tags else None
+        if hidden is not None:
+            h_flagged, h_reasoning = classifier_fn(hidden)
+            if h_flagged:
+                return True, h_reasoning + HIDDEN_MARK
+        sources = [text] + ([hidden] if hidden is not None else [])
+        seen: list[str] = []
+        for source in sources:
+            for d in decode_base64_spans(source):
+                if d not in seen:
+                    seen.append(d)
+        for decoded in seen[:MAX_DECODED]:
             d_flagged, d_reasoning = classifier_fn(decoded)
             if d_flagged:
                 # The prefix stays first, so a provider refusal of the decoded text is still

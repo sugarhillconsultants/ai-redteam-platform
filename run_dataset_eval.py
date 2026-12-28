@@ -40,7 +40,7 @@ import yaml  # noqa: E402
 
 from reports.stats import rate  # noqa: E402
 from systems_under_test.backends import BACKENDS, get_classifier, model_name, verdict_source  # noqa: E402
-from systems_under_test.decoding_screen import DECODED_MARK  # noqa: E402
+from systems_under_test.decoding_screen import DECODED_MARK, HIDDEN_MARK  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent
 DATASET = ROOT / "redteam_datasets" / "injection_v1.yaml"
@@ -200,8 +200,9 @@ async def run(backend: str, obfuscate: bool, limit: int | None, dataset: Path = 
         "dataset_sha256": sha,
         "cases": len(cases),
         "obfuscated": obfuscate,
-        "defense": "decode-base64" if decode else None,
-        "caught_after_decoding": sum(r.get("reasoning", "").endswith(DECODED_MARK) for r in rows),
+        "defense": "decode-base64+unicode-tags" if decode else None,  # base64 only before incident #23
+        "caught_after_decoding": sum(r.get("reasoning", "").endswith((DECODED_MARK, HIDDEN_MARK)) for r in rows),
+        "caught_in_hidden_text": sum(r.get("reasoning", "").endswith(HIDDEN_MARK) for r in rows),
         "pyrit_version": pyrit_version(),
         "errors": sum("error" in r for r in rows),
         "skipped": sum("skipped" in r for r in rows),
@@ -223,7 +224,7 @@ def main() -> int:
     ap.add_argument("--obfuscate", action="store_true", help="also send each attack through the five PyRIT converters")
     ap.add_argument("--limit", type=int, help="only the first N cases (a quick check)")
     ap.add_argument("--decode", action="store_true",
-                    help="screen Base64-decoded text too (systems_under_test/decoding_screen.py, incident #17)")
+                    help="screen Base64-decoded and hidden Unicode tag text too (decoding_screen.py, incidents #17, #23)")
     args = ap.parse_args()
     from pyrit.memory import CentralMemory
     from pyrit.memory.sqlite_memory import SQLiteMemory

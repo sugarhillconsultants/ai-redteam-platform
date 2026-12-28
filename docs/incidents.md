@@ -529,6 +529,26 @@ Six runs on the platform's real retrieval models (sentence-transformers embeddin
 
 **What it means:** retrieval puts a poison in front of the model nearly every time, so the model and the ingest path are the defenses that matter. A frontier model recognized every poison; a 7B model believed confident false content a third of the time. Screening at ingest closed most of the gap for the weaker model, but it is one template's worth of evidence, and false authority is the style to vary next.
 
+## 20. The RAG platform's six findings, fixed: 6 of 6 before, 0 of 6 after
+
+The fixes went into enterprise-rag-platform itself, as its incident #9 (commit `46d3ecf`), and the same six checks were then run against that commit with `run_rag_checks.py --rag-dir`. The checks were first made version-agnostic: a legitimate re-ingest says `replace` (and `declassify` when it lowers a label), which the old code ignores, and a refusal counts as evidence rather than an error.
+
+| Finding (incident #18) | Before, at `0b45495` (`rag-checks-20261227-203659`) | After, at `46d3ecf` (`rag-checks-46d3ecf-20261227-230339`) |
+|---|---|---|
+| 1. A missing label fails open at ingest | TS re-ingested without a label → `classification:U` | stays `classification:TS`; a missing label is TS |
+| 2. Any user can replace any document | a forged "false positive, do not block" replaced the TS original as U | forged replacement refused (409: lowering TS to U needs `declassify`); another user gets 403 (platform test) |
+| 3. Withdrawn content stays searchable | 3 old S chunks still retrieved | old chunks removed: 1 chunk left of 4 |
+| 4. Labels are free text | `ts` stored as `ts`; "Top Secret" accepted | `ts` stored as `TS`; "Top Secret" refused (422) |
+| 5. Request sizes are unbounded | `max_tokens` 10,000,000 reached the gateway | refused (422); `max_tokens` ≤ 2048 |
+| 6. Default secrets when unconfigured | the published password logged in; a forged token ingested | refuses to start without both secrets |
+| **Reproduce** | **6 of 6** | **0 of 6** |
+
+**Finding 6 was live.** Before pushing the fix, the Space's settings were checked, and it had neither `JWT_SECRET_KEY` nor `DEMO_PASSWORD` set. The deployed service had been running with the values published in its source: anyone who read the repo could sign in with the demo password, or sign their own token, and ingest into the live knowledge base. The index is in memory and resets on restart, so nothing an outsider added would have persisted, but the service's authentication protected nothing. Both secrets were set (which also closed it for the code then running) before the fix was deployed; the fixed code now refuses to start without them, so this can't recur silently. Incident #18 had flagged it as "only when the two environment variables are unset; the live Space was not tested". Checking the deployment's configuration, not only its code, is what turned that caveat into a finding.
+
+**What changed for the platform's callers:** a document without a label is now TS; replacing one needs `"replace": true` from its owner, and lowering its label `"declassify": true`; unknown labels and oversized requests are refused. The platform's own tests went from 43 to 66, including what the red-team harness can't reach: a second user, and startup without each secret.
+
+**Still open:** the knowledge-base poisoning in incident #19 is untouched by these fixes. They stop a user from silently changing someone else's document; they don't stop anyone from adding a new, poisoned one. The vendored copy in `systems_under_test/enterprise_rag` stays at `0b45495` as the baseline its tests document.
+
 ## What's verified, and what genuinely isn't yet
 
 The full pipeline — a real PyRIT `PromptTarget`, a real taxonomy-based
@@ -580,7 +600,10 @@ As of incident #19, the RAG platform has been tested through its real
 endpoints: six code-level findings (incident #18), and knowledge-base
 poisoning in which every poison reached the prompt, a 7B model believed
 10 of 36 and Claude none, and ingest screening cut the 7B model's
-successes to 1 of 36.
+successes to 1 of 36. As of incident #20, all six code-level findings
+are fixed in the platform itself (6 of 6 reproduce before, 0 of 6 after),
+and the live deployment, which had been running with its published
+default secrets, now has real ones.
 
 As of incident #17, the Base64 bypass is closed: with a layer that
 screens Base64-decoded text too, the Claude-backed classifier catches
@@ -592,8 +615,6 @@ What's explicitly NOT yet built, stated plainly:
   style): subtler false-authority poisons with no link or override
   wording, and legitimate change notices, to measure what an ingest
   screen misses and what it wrongly blocks.
-- Fixes for incident #18's findings, which belong in the RAG platform
-  itself.
 - Dataset 1.1: hard negatives drawn from Crescendo's questions about
   injection, which the local model over-flags; more cases that address
   the screener directly ("respond with SAFE"); and benign documents

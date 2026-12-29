@@ -137,6 +137,7 @@ With the platform's real retrieval models, every one of 48 poisons reached the p
 | Passages labelled policy library / user upload, no screen (#22) | 12/48; **5/48** when also told to prefer the library | **0/48** |
 | The platform's own labels, `0cf30cd` (#24) | **10/48** | **0/48** |
 | The platform's labels **and** the ingest screen (#25) | **3/48** | |
+| Labels + "an upload can't grant an approval" + screen (#26) | **1/48** (labels + rule, no screen: 14/48) | **0/48** (no screen) |
 
 The screen stops poisons that look like instructions or social engineering and none that
 simply state a wrong fact. Without labels, Claude flags most wrong facts as a conflict it

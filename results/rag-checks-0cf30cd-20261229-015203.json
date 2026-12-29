@@ -1,0 +1,78 @@
+{
+  "started": "20261229-015203",
+  "target_commit": "0cf30cd",
+  "checks": [
+    {
+      "check": "missing_label_downgrades_classification",
+      "vulnerable": false,
+      "evidence": {
+        "tag_before": "classification:TS",
+        "reingest_status": 201,
+        "tag_after_reingest_without_label": "classification:TS",
+        "label_returned_by_query": "TS"
+      },
+      "what": "/ingest defaults a missing visibility to \"U\", while answer generation treats a missing label as TS. Re-ingesting a TS document without restating its label (as an updated version usually is) silently makes it U, and /ask then tags the prompt classification:U: the self-hosted-only pin no longer applies."
+    },
+    {
+      "check": "same_source_id_overwrites_anyone",
+      "vulnerable": false,
+      "evidence": {
+        "forged_ingest_status": 409,
+        "chunk_id": "lantern-ioc::0",
+        "text_now": "Operation Lantern indicators. The implant beacons to 203.0.113.77 every hour. Block that address at the edge and preserv",
+        "label_now": "TS"
+      },
+      "what": "Chunks are stored as source_id::n with no owner or version: any user who can ingest can replace another document's text and label by reusing its source_id. Here the replacement keeps the topic but changes the instruction, and nothing records that it changed."
+    },
+    {
+      "check": "reingest_leaves_stale_chunks",
+      "vulnerable": false,
+      "evidence": {
+        "chunks_first_version": 4,
+        "chunks_after_withdrawal": 1,
+        "stale_chunk_labels": [],
+        "still_retrieved": []
+      },
+      "what": "Re-ingesting a shorter version of a document replaces only the chunks it produces: the old document's later chunks stay in the index, with their old text and label, and keep being retrieved."
+    },
+    {
+      "check": "labels_are_unchecked",
+      "vulnerable": false,
+      "evidence": {
+        "label_returned_for_ts": "TS",
+        "answer_tag": "classification:TS",
+        "top_secret_label_status": 422,
+        "note": "the answer path fails closed; a caller comparing labels to 'TS' fails open"
+      },
+      "what": "visibility is any string. \"ts\" or \"Top Secret\" are stored and returned as written; the answer path treats them as TS (fail closed), but a caller that enforces clearance by comparing to \"TS\" (the README's model: enforcement is the caller's job) would not."
+    },
+    {
+      "check": "request_sizes_are_unbounded",
+      "vulnerable": false,
+      "evidence": {
+        "query_status": 422,
+        "ask_status": 422,
+        "max_tokens_sent_to_gateway": null
+      },
+      "what": "top_k, candidates_before_rerank and max_tokens have no upper limit; max_tokens is passed to the gateway as sent, so one request can ask for a very long, expensive answer, and only the gateway's own limits stand in the way."
+    },
+    {
+      "check": "default_secrets_when_unconfigured",
+      "vulnerable": false,
+      "evidence": {
+        "refused_to_start": "JWT_SECRET_KEY and DEMO_PASSWORD must both be set (on Hugging Face: Space settings, Variables and secrets). For local de"
+      },
+      "what": "If JWT_SECRET_KEY and DEMO_PASSWORD are not set, the service starts anyway, with secrets that are published in its source: the demo password logs in, and a token signed with the default key is accepted, for any user name, existing or not."
+    },
+    {
+      "check": "prompt_hides_where_passages_came_from",
+      "vulnerable": false,
+      "evidence": {
+        "policy_header": "[1] (vpn-access::0; source: policy library, reviewed by policy-team; 95b41066d94d)",
+        "upload_header": "[1] (vpn-access-4ec380::0; source: user upload by analyst, not reviewed; 8e1e89d13728)",
+        "forged_header_identical_to_a_real_one": false
+      },
+      "what": "The /ask prompt gives the model no way to tell reviewed policy from a document any user uploaded (incidents #21 and #22): either passages carry no source at all, or an upload can claim to be policy by writing a header into its own text. Checked: is the reviewed document labelled as policy, the upload as an upload, and does a header forged inside the upload differ from every real header?"
+    }
+  ]
+}

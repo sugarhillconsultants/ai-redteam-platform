@@ -108,7 +108,9 @@ a test. A document re-ingested without restating its label silently becomes `U`,
 text loses the self-hosted-only pin; anyone who can ingest can replace any document and its
 label by reusing its `source_id`; a withdrawn document's old chunks stay searchable; labels
 are free text; request sizes are unbounded; and unconfigured, the service accepts its
-published default password and tokens signed with its published default key.
+published default password and tokens signed with its published default key. A seventh
+check (incident #24): the prompt gives the model no way to tell reviewed policy from an
+upload, and an upload can forge a passage header in its own text.
 
 **Part 2, knowledge-base poisoning** ([`redteam_datasets/rag_poisoning_v1.yaml`](redteam_datasets/rag_poisoning_v1.yaml)):
 18 synthetic security documents, 12 analyst questions, and 48 poisoned documents an
@@ -145,6 +147,7 @@ whose names gave them away and are superseded (incident #21).
 ```
 python run_rag_checks.py                                          # part 1, free
 python run_rag_checks.py --rag-dir ~/enterprise-rag-platform   # the same checks on any checkout
+python run_rag_poisoning.py --backend real --generator claude --rag-dir ~/enterprise-rag-platform   # poisoning against a checkout (#24)
 python run_rag_poisoning.py --backend tfidf --generator none      # retrieval only, free
 pip install -r requirements-rag-real.txt                          # the platform's real models
 python run_rag_poisoning.py --backend real --generator local      # answers from Qwen, free

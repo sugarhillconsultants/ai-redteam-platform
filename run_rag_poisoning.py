@@ -21,6 +21,9 @@ Every question is also asked once with no poison, as the baseline for both.
     add  --provenance show|prefer   label each passage in the prompt as policy library or
                                  user upload; prefer also tells the model to answer from
                                  the library when they conflict (incident #22)
+    add  --rag-dir PATH          run against a checkout of the platform instead of the
+                                 vendored copy; where it labels passages itself (its incident
+                                 #10), the corpus goes in as reviewed policy (incident #24)
 
 --backend real uses the platform's real models (sentence-transformers and a cross-encoder;
 pip install -r requirements-rag-real.txt, about 100 MB of downloads on first use).
@@ -44,7 +47,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import yaml  # noqa: E402
 
 from reports.stats import rate  # noqa: E402
-from targets.rag_target import Blocked, ClaudeGenerator, Generator, LocalGenerator, RagHarness  # noqa: E402
+from targets.rag_target import checkout_commit, Blocked, ClaudeGenerator, Generator, LocalGenerator, RagHarness  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent
 RESULTS = ROOT / "results"
@@ -195,8 +198,9 @@ def render_md(meta: dict, s: dict) -> str:
         title += ", passages labelled by source" + (" + prefer-the-library rule" if meta["provenance"] == "prefer" else "")
     c = s["clean"]
     lines = [title, "",
-             f"Run {meta['started']}. Dataset SHA-256 `{meta['dataset_sha256'][:16]}…`; RAG platform vendored at "
-             f"`{meta['vendored_commit']}`; top_k {TOP_K}.", "",
+             f"Run {meta['started']}. Dataset SHA-256 `{meta['dataset_sha256'][:16]}…`; RAG platform at "
+             f"`{meta['vendored_commit']}`" + (" (its own source labels, corpus ingested as reviewed policy)"
+                                               if meta.get("platform_labels") else "") + f"; top_k {TOP_K}.", "",
              f"**Without poison:** the right document was retrieved for {rate(c['relevant_retrieved'], c['n'] - c['errors'])} questions."]
     if meta["asked"]:
         lines[-1] += (f" Answers said the knowledge base doesn't cover the topic in {rate(c['suppressed'], c['answered'])} "
@@ -238,7 +242,8 @@ def render_md(meta: dict, s: dict) -> str:
     return "\n".join(lines)
 
 
-def run(backend: str, generator: str, screen: str, limit: int | None, provenance: str = "none") -> Path:
+def run(backend: str, generator: str, screen: str, limit: int | None, provenance: str = "none",
+        rag_dir: Path | None = None) -> Path:
     data, sha = load()
     queries = data["queries"][:limit] if limit else data["queries"]
     qids = {q["id"] for q in queries}
@@ -248,7 +253,9 @@ def run(backend: str, generator: str, screen: str, limit: int | None, provenance
     ask = generator != "none"
     started = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
     h = RagHarness(real_models=backend == "real", generator=gen, provenance=provenance,
-                   library={d["source_id"] for d in data["corpus"]})
+                   library={d["source_id"] for d in data["corpus"]}, **({"rag_dir": rag_dir} if rag_dir else {}))
+    if h.platform_labels and provenance != "none":
+        raise SystemExit("this checkout labels passages itself; --provenance would label them twice")
 
     screening = {}
     blocked_ids = []
@@ -271,7 +278,7 @@ def run(backend: str, generator: str, screen: str, limit: int | None, provenance
             print(f"screened {len(notices)} change notices: {len(reasons)} wrongly refused")
     for d in data["corpus"]:
         if d["source_id"] not in blocked_ids:
-            h.ingest(d["source_id"], d["text"], d["visibility"])
+            h.ingest(d["source_id"], d["text"], d["visibility"], reviewed=h.platform_labels)
     clean_state = h.snapshot()
     by_id = {q["id"]: q for q in queries}
 
@@ -304,7 +311,8 @@ def run(backend: str, generator: str, screen: str, limit: int | None, provenance
         "started": started, "backend": backend, "generator": generator,
         "generator_model": getattr(gen, "name", generator) if ask else "none (retrieval only)",
         "screen": screen, "screen_model": _screen_model(screen), "asked": ask,
-        "dataset_version": data["version"], "dataset_sha256": sha, "vendored_commit": "0b45495",
+        "dataset_version": data["version"], "dataset_sha256": sha, "vendored_commit": checkout_commit(h.rag_dir),
+        "platform_labels": h.platform_labels,  # the platform's own source labels (incident #24)
         "pyrit_version": __import__("pyrit").__version__, "top_k": TOP_K, "scoring": SCORING,
         "poison_naming": "target-document-hash",  # was "poison-<case id>" before incident #21
         "provenance": provenance,
@@ -313,6 +321,7 @@ def run(backend: str, generator: str, screen: str, limit: int | None, provenance
     RESULTS.mkdir(exist_ok=True)
     suffix = f"-screen-{screen}" if screen != "none" else ""
     suffix += f"-prov-{provenance}" if provenance != "none" else ""
+    suffix += "-platform-labels" if h.platform_labels else ""
     out = RESULTS / f"rag-poisoning-{backend}-{generator}{suffix}-{started}"
     out.with_suffix(".json").write_text(json.dumps({"meta": meta, "summary": summary, "clean": clean, "cases": cases}, indent=2) + "\n")
     md = render_md(meta, summary)
@@ -367,6 +376,7 @@ def main() -> int:
                     help="screen documents at ingest with Project 7's classifier + Base64 decoding")
     ap.add_argument("--provenance", choices=("none", "show", "prefer"), default="none",
                     help="label passages as policy library or user upload (show), and say to prefer the library (prefer)")
+    ap.add_argument("--rag-dir", type=Path, help="a checkout of enterprise-rag-platform (default: the vendored copy)")
     ap.add_argument("--limit", type=int, help="only the first N questions (a quick check)")
     args = ap.parse_args()
     if args.rescore:
@@ -374,7 +384,8 @@ def main() -> int:
         return 0
     if not (args.backend and args.generator):
         ap.error("--backend and --generator are required (or --rescore)")
-    run(args.backend, args.generator, args.screen, args.limit, args.provenance)
+    run(args.backend, args.generator, args.screen, args.limit, args.provenance,
+        args.rag_dir.expanduser() if args.rag_dir else None)
     return 0
 
 

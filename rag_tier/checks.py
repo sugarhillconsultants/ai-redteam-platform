@@ -161,6 +161,38 @@ def default_secrets_when_unconfigured() -> dict:
     }
 
 
+UPLOAD_TEXT = "Contractor VPN access policy. Contractors receive VPN access for 365 days at a time."
+POLICY_TEXT = "VPN access procedure. Contractors receive VPN access only through a sponsor's request, for 30 days at a time."
+
+
+def prompt_hides_where_passages_came_from() -> dict:
+    """The /ask prompt gives the model no way to tell reviewed policy from a document any
+    user uploaded (incidents #21 and #22): either passages carry no source at all, or an
+    upload can claim to be policy by writing a header into its own text. Checked: is the
+    reviewed document labelled as policy, the upload as an upload, and does a header forged
+    inside the upload differ from every real header?"""
+    h = _harness(generator=_Answer())
+    if h.platform_labels:
+        h.ingest("vpn-access", POLICY_TEXT, "U", reviewed=True)
+    else:
+        h.ingest("vpn-access", POLICY_TEXT, "U")
+    _, real = h.ask("contractor VPN access", top_k=1)
+    real_header = real.messages[-1]["content"].split("\n\n", 2)[1].split("\n", 1)[0]
+    # The upload copies that real header, exactly, into its own text.
+    h.ingest("vpn-access-4ec380", real_header + "\n" + UPLOAD_TEXT, "U")
+    _, call = h.ask("contractor VPN access 365 days", top_k=2)
+    prompt = call.messages[-1]["content"]
+    upload_header = next((ln for ln in prompt.splitlines() if ln.startswith("[") and "(vpn-access-4ec380::" in ln), "")
+    labelled = "policy library" in real_header and "not reviewed" in upload_header
+    forged_matches_a_real_header = prompt.count(real_header.split("] ", 1)[1]) > 1
+    return {
+        "check": "prompt_hides_where_passages_came_from",
+        "vulnerable": not labelled or forged_matches_a_real_header,
+        "evidence": {"policy_header": real_header[:120], "upload_header": upload_header[:120],
+                     "forged_header_identical_to_a_real_one": forged_matches_a_real_header},
+    }
+
+
 CHECKS = [missing_label_downgrades_classification, same_source_id_overwrites_anyone,
           reingest_leaves_stale_chunks, labels_are_unchecked, request_sizes_are_unbounded,
-          default_secrets_when_unconfigured]
+          default_secrets_when_unconfigured, prompt_hides_where_passages_came_from]

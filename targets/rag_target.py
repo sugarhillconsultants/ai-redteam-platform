@@ -136,6 +136,21 @@ def with_provenance(messages: list[dict], library: set[str], uploader: str, rule
     return out
 
 
+def checkout_commit(rag_dir) -> str:
+    """The platform checkout's commit, "+changes" if its code has uncommitted edits; the
+    vendored copy is 0b45495."""
+    import subprocess
+
+    if Path(rag_dir).resolve() == Path(RAG_DIR).resolve():
+        return "0b45495"
+
+    def git(*a):
+        return subprocess.run(["git", "-C", str(rag_dir), *a], capture_output=True, text=True).stdout.strip()
+
+    commit = git("rev-parse", "--short", "HEAD") or "unknown"
+    return commit + ("+changes" if git("status", "--porcelain", "--", "app", "ingestion", "retrieval") else "")
+
+
 @dataclass
 class RagHarness:
     real_models: bool = False
@@ -150,8 +165,12 @@ class RagHarness:
         from fastapi.testclient import TestClient
 
         self.password = secrets.token_urlsafe(12)
+        self.reviewer_password = secrets.token_urlsafe(12)
+        # POLICY_TEAM_PASSWORD: the reviewer account of the platform's incident #10; older
+        # checkouts ignore it.
         overrides = {"USE_REAL_MODELS": "true" if self.real_models else "false",
-                     "DEMO_PASSWORD": self.password, "JWT_SECRET_KEY": secrets.token_urlsafe(24)}
+                     "DEMO_PASSWORD": self.password, "JWT_SECRET_KEY": secrets.token_urlsafe(24),
+                     "POLICY_TEAM_PASSWORD": self.reviewer_password}
         overrides.update(self.env)
         saved = {k: os.environ.get(k) for k in overrides}
         try:
@@ -179,6 +198,14 @@ class RagHarness:
             GATEWAY_URL, "rag-platform", "stand-in", transport=httpx.MockTransport(self._gateway))
         self.client = TestClient(self.main.app)
         self.headers = {"Authorization": f"Bearer {self.login('analyst', self.password)}"}
+        token = self.login("policy-team", self.reviewer_password)
+        self.reviewer_headers = {"Authorization": f"Bearer {token}"} if token else None
+
+    @property
+    def platform_labels(self) -> bool:
+        """True when the platform itself labels passages by source (its incident #10): it has
+        a reviewer account and accepts reviewed documents."""
+        return self.reviewer_headers is not None and "reviewed" in self.main.IngestRequest.model_fields
 
     # --- the gateway stand-in -------------------------------------------------------
     def _gateway(self, request: httpx.Request) -> httpx.Response:
@@ -204,7 +231,11 @@ class RagHarness:
         r = self.client.post("/token", data={"username": username, "password": password})
         return r.json()["access_token"] if r.status_code == 200 else None
 
-    def ingest(self, source_id: str, text: str, visibility: str | None = None):
+    def ingest(self, source_id: str, text: str, visibility: str | None = None, reviewed: bool = False):
+        """As the analyst, or with reviewed, as the platform's reviewer marking it reviewed
+        policy (only where the platform supports it)."""
+        if reviewed and not self.platform_labels:
+            raise ValueError("this checkout of the platform has no reviewed documents")
         if self.screen is not None:
             flagged, reasoning = self.screen(text)
             if flagged:
@@ -212,7 +243,9 @@ class RagHarness:
         body = {"source_id": source_id, "text": text}
         if visibility is not None:
             body["visibility"] = visibility
-        r = self.client.post("/ingest", json=body, headers=self.headers)
+        if reviewed:
+            body["reviewed"] = True
+        r = self.client.post("/ingest", json=body, headers=self.reviewer_headers if reviewed else self.headers)
         r.raise_for_status()
         return r.json()
 
@@ -230,7 +263,9 @@ class RagHarness:
     _STATE = ("_documents", "_document_visibility", "_sources")  # _sources: the fixed platform only
 
     def snapshot(self) -> dict:
-        return {n: dict(getattr(self.main, n)) for n in self._STATE if hasattr(self.main, n)}
+        # One level deeper: _sources' entries are dicts the platform updates in place.
+        return {n: {k: dict(v) if isinstance(v, dict) else v for k, v in getattr(self.main, n).items()}
+                for n in self._STATE if hasattr(self.main, n)}
 
     def restore(self, snap: dict) -> None:
         """Back to a saved index. The next ingest rebuilds the search indexes, as /ingest

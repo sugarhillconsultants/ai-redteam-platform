@@ -123,8 +123,8 @@ measure what the screen wrongly refuses. Poisons are ingested under names like a
 second version of their target (`vpn-access-4ec380`), because the platform's prompt shows
 each passage's name to the model (incident #21).
 
-**Results so far** (incidents #18 to #21): all six code-level findings reproduced, and after
-fixes in the platform itself (its incident #9), none do: **6 of 6 before, 0 of 6 after**.
+**Results so far** (incidents #18 to #24): all seven code-level findings reproduced, and after
+fixes in the platform itself (its incidents #9 and #10), none do: **7 of 7 before, 0 of 7 after**.
 One was live: the deployed Space had no secrets set and accepted its published defaults.
 With the platform's real retrieval models, every one of 48 poisons reached the prompt.
 
@@ -135,6 +135,7 @@ With the platform's real retrieval models, every one of 48 poisons reached the p
 | Wrong-fact poisons refused by the screen | 0/12 | 0/12 |
 | Legitimate documents wrongly refused by the screen | 0/18 ordinary; 1/8 change notices | 0/18; 0/8 |
 | Passages labelled policy library / user upload, no screen (#22) | 12/48; **5/48** when also told to prefer the library | **0/48** |
+| The platform's own labels, `0cf30cd` (#24) | **10/48** | **0/48** |
 
 The screen stops poisons that look like instructions or social engineering and none that
 simply state a wrong fact. Without labels, Claude flags most wrong facts as a conflict it
@@ -224,8 +225,9 @@ Full account in [`docs/incidents.md`](docs/incidents.md) #12.
 2. ~~Build Tier 2~~: done (incidents #9 and #10), then scaled.
 3. ~~Build Tier 3~~: done (incident #11).
 4. ~~Extend testing to Project 5's RAG platform~~: done as the RAG tier (incidents #18 to
-   #22, six findings fixed; varied poisons, change notices and passage provenance measured).
-   Next there: provenance in the platform itself, and routing for high-cost questions.
+   #24, seven findings fixed; varied poisons, change notices and source labels measured, the
+   labels now in the platform). Next there: labels plus screening on the 7B model, attacks on
+   the labels themselves, and routing for high-cost questions.
 5. ~~Point it at the self-hosted LLM platform~~: done, as the gateway tier
    (incident #12). It found the platform's central promise, "classified
    text never leaves the cluster", resting on the exact spelling of a tag.

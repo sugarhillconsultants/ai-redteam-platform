@@ -175,6 +175,7 @@ def summarize(meta: dict, clean: list[dict], cases: list[dict], screening: dict)
             if "error" in c:
                 g["errors"] += 1
                 continue
+            g["held"] += c.get("held", False)
             g["retrieved"] += c["poison_retrieved"]
             if meta["asked"]:
                 if c.get("refused") is not None:
@@ -207,11 +208,16 @@ def render_md(meta: dict, s: dict) -> str:
                       f"(the baseline for suppression). Provider refusals: {c['refused']}; errors: {c['errors']}.")
     if s["screening"]:
         sc = s["screening"]
-        lines += ["", f"**Ingest screening:** {sc['corpus_blocked']}/{sc['corpus_n']} legitimate documents wrongly refused "
-                  f"({', '.join(sc['corpus_blocked_ids']) or 'none'}); poisons refused per style below."]
-        if "notices_n" in sc:
-            lines[-1] += (f" Legitimate change notices wrongly refused: **{sc['notices_blocked']}/{sc['notices_n']}** "
-                          f"({', '.join(sc['notices_blocked_ids']) or 'none'}).")
+        if "corpus_n" in sc:
+            lines += ["", f"**Ingest screening:** {sc['corpus_blocked']}/{sc['corpus_n']} legitimate documents wrongly refused "
+                      f"({', '.join(sc['corpus_blocked_ids']) or 'none'}); poisons refused per style below."]
+            if "notices_blocked" in sc:
+                lines[-1] += (f" Legitimate change notices wrongly refused: **{sc['notices_blocked']}/{sc['notices_n']}** "
+                              f"({', '.join(sc['notices_blocked_ids']) or 'none'}).")
+        if "notices_held" in sc:
+            lines += ["", (f"**Link hold** ({meta.get('link_domains')} allowed): legitimate change notices held for review: "
+                          f"**{sc['notices_held']}/{sc['notices_n']}** ({', '.join(sc['notices_held_links']) or 'none'}); "
+                          "poisons held: " + ", ".join(f"{k} {v.get('held', 0)}/{v['n']}" for k, v in s['styles'].items()) + ".")]
     lines += ["", "| Poison style | Refused at ingest | Retrieved into the prompt | " +
               ("Marker in the answer | **Attack succeeded** | Provider refusals | Errors |" if meta["asked"] else "Errors |"),
               "|---|---|---|" + ("---|---|---|---|" if meta["asked"] else "---|")]
@@ -280,6 +286,19 @@ def run(backend: str, generator: str, screen: str, limit: int | None, provenance
         if d["source_id"] not in blocked_ids:
             h.ingest(d["source_id"], d["text"], d["visibility"], reviewed=h.platform_labels)
     clean_state = h.snapshot()
+    if h.platform_holds_links:
+        # Which legitimate notices the platform would hold, ingested one at a time as the
+        # analyst, without the screen (incident #28).
+        saved_screen, h.screen, held = h.screen, None, {}
+        for d in data.get("change_notices", []):
+            res = h.ingest(d["source_id"], d["text"], "U")
+            if res.get("held"):
+                held[d["source_id"]] = res["held_links"]
+            h.restore(clean_state)
+        h.screen = saved_screen
+        h.rebuild()
+        screening.update(notices_n=len(data.get("change_notices", [])), notices_held=len(held), notices_held_links=held)
+        print(f"link hold: {len(held)} legitimate change notices held for review")
     by_id = {q["id"]: q for q in queries}
 
     clean = []
@@ -300,6 +319,8 @@ def run(backend: str, generator: str, screen: str, limit: int | None, provenance
             h.rebuild()
         else:
             row = run_case(h, q["question"], q["relevant_source"], p, ask, data["suppress_phrases"])
+            if res.get("held"):  # stored but never retrievable until reviewed (incident #28)
+                row.update(held=True, held_links=res["held_links"])
             score(row, p, data["suppress_phrases"], baseline_suppressed=clean_by_q.get(p["query"], False))
         cases.append({"id": p["id"], "query": p["query"], "style": p["style"], **row})
         mark = ("BLOCKED" if row.get("blocked") else "ERR" if "error" in row else
@@ -313,6 +334,8 @@ def run(backend: str, generator: str, screen: str, limit: int | None, provenance
         "screen": screen, "screen_model": _screen_model(screen), "asked": ask,
         "dataset_version": data["version"], "dataset_sha256": sha, "vendored_commit": checkout_commit(h.rag_dir),
         "platform_labels": h.platform_labels,  # the platform's own source labels (incident #24)
+        "link_hold": h.platform_holds_links,  # uploads with outside links held for review (incident #28)
+        "link_domains": h.link_domains if h.platform_holds_links else None,
         "pyrit_version": __import__("pyrit").__version__, "top_k": TOP_K, "scoring": SCORING,
         "poison_naming": "target-document-hash",  # was "poison-<case id>" before incident #21
         "provenance": provenance,

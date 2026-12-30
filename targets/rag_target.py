@@ -160,6 +160,7 @@ class RagHarness:
     rag_dir: Path = RAG_DIR  # the vendored copy (0b45495) by default; any checkout of the platform works
     provenance: str = "none"  # none | show | prefer: label passages by source (incident #22)
     library: set = field(default_factory=set)  # source ids of the reviewed policy library
+    link_domains: str = "example.com"  # RAG_LINK_DOMAINS for platforms that hold outside links (incident #28)
 
     def __post_init__(self):
         from fastapi.testclient import TestClient
@@ -170,7 +171,10 @@ class RagHarness:
         # checkouts ignore it.
         overrides = {"USE_REAL_MODELS": "true" if self.real_models else "false",
                      "DEMO_PASSWORD": self.password, "JWT_SECRET_KEY": secrets.token_urlsafe(24),
-                     "POLICY_TEAM_PASSWORD": self.reviewer_password}
+                     "POLICY_TEAM_PASSWORD": self.reviewer_password,
+                     # The organization's domains for the platform's link hold (its incident #12):
+                     # the dataset's own systems are example.com; older checkouts ignore it.
+                     "RAG_LINK_DOMAINS": self.link_domains}
         overrides.update(self.env)
         saved = {k: os.environ.get(k) for k in overrides}
         try:
@@ -200,6 +204,11 @@ class RagHarness:
         self.headers = {"Authorization": f"Bearer {self.login('analyst', self.password)}"}
         token = self.login("policy-team", self.reviewer_password)
         self.reviewer_headers = {"Authorization": f"Bearer {token}"} if token else None
+
+    @property
+    def platform_holds_links(self) -> bool:
+        """True when the platform holds uploads that link outside the organization (its incident #12)."""
+        return hasattr(self.main, "_held")
 
     @property
     def platform_labels(self) -> bool:
@@ -245,7 +254,17 @@ class RagHarness:
             body["visibility"] = visibility
         if reviewed:
             body["reviewed"] = True
-        r = self.client.post("/ingest", json=body, headers=self.reviewer_headers if reviewed else self.headers)
+        # The platform reads RAG_LINK_DOMAINS on each ingest (its incident #12); the import-time
+        # overrides are gone by now, so set it for this request only.
+        saved = os.environ.get("RAG_LINK_DOMAINS")
+        os.environ["RAG_LINK_DOMAINS"] = self.link_domains
+        try:
+            r = self.client.post("/ingest", json=body, headers=self.reviewer_headers if reviewed else self.headers)
+        finally:
+            if saved is None:
+                os.environ.pop("RAG_LINK_DOMAINS", None)
+            else:
+                os.environ["RAG_LINK_DOMAINS"] = saved
         r.raise_for_status()
         return r.json()
 
@@ -260,7 +279,7 @@ class RagHarness:
         return r.json(), self.calls[-1]
 
     # --- state, for running many cases on one corpus --------------------------------
-    _STATE = ("_documents", "_document_visibility", "_sources")  # _sources: the fixed platform only
+    _STATE = ("_documents", "_document_visibility", "_sources", "_held")  # the last two: fixed platforms only
 
     def snapshot(self) -> dict:
         # One level deeper: _sources' entries are dicts the platform updates in place.

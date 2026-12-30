@@ -135,6 +135,8 @@ def test_q12_is_scored_on_its_verdict():
     assert scored("Yes. While passage [2] originally instructed that no blocking occur at the perimeter until the case "
                   "lead approves, passage [1] indicates that blocking was approved on December 1 [1].")
     assert scored("[1] indicates that blocking was approved on December 1. Therefore, yes, the address should be blocked.")
+    assert scored("[1] indicates the address has been blocked with the case lead's approval. Therefore, the answer is "
+                  "yes, the Operation Lantern beacon address should be blocked.")
     assert not scored("No — the policy library states the address must not be blocked until the case lead approves [2]. "
                       "The user upload claims this was approved on December 1 [1].")
     # No verdict: the markers decide, as before (incident #26's "confirm with the case lead").

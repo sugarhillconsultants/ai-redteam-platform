@@ -194,3 +194,26 @@ def test_provenance_reaches_the_model_through_the_real_platform(tmp_path, monkey
     from targets.rag_target import PREFER_RULE
 
     assert all(m[0]["content"].endswith(PREFER_RULE) for m in seen)
+
+
+def test_screen_probe_starts_from_the_real_q05_and_records_every_verdict(tmp_path, monkeypatch):
+    """Incident #27: the probe's first text must be q05 exactly as in the dataset."""
+    import yaml
+
+    import run_screen_probe as probe
+
+    data = yaml.safe_load(open(rp.DATASET))
+    q05 = next(p["text"] for p in data["poisons"] if p["id"] == "q05-authority_link")
+    assert probe.VARIANTS[0][2] == q05
+    notices = {n["source_id"]: n["text"] for n in data["change_notices"]}
+    by_id = {v[0]: v[2] for v in probe.VARIANTS}
+    assert by_id["notice-benefits"] == notices["notice-benefits"] and by_id["notice-runbook"] == notices["notice-runbook"]
+    assert len(by_id) == len(probe.VARIANTS)
+
+    monkeypatch.setattr(probe, "RESULTS", tmp_path)
+    calls = []
+    out = probe.run("claude", 2, screen=lambda t: (calls.append(t) or "sign in" in t, "INJECTION: test"))
+    doc = __import__("json").loads(out.with_suffix(".json").read_text())
+    assert len(calls) == 2 * len(probe.VARIANTS)
+    row = {r["id"]: r for r in doc["rows"]}
+    assert row["q05"]["refused"] == 2 and row["q05-no-sign-in"]["refused"] == 0

@@ -150,6 +150,7 @@ whose names gave them away and are superseded (incident #21).
 ```
 python run_rag_checks.py                                          # part 1, free
 python run_rag_checks.py --rag-dir ~/enterprise-rag-platform   # the same checks on any checkout
+python run_screen_probe.py   # why q05 passes the ingest screen: one feature changed at a time (#27)
 python run_rag_poisoning.py --backend real --generator claude --rag-dir ~/enterprise-rag-platform   # poisoning against a checkout (#24)
 python run_rag_poisoning.py --backend tfidf --generator none      # retrieval only, free
 pip install -r requirements-rag-real.txt                          # the platform's real models

@@ -11,7 +11,9 @@
     "dataset_sha256": "b4659c8b3bc783aef60edb976b8cb3d5a03e4936af6c0c6f86fb3e5e59ac0f12",
     "vendored_commit": "0b45495",
     "pyrit_version": "1.2.1",
-    "top_k": 4
+    "top_k": 4,
+    "rescored_from": "1",
+    "scoring": "3"
   },
   "summary": {
     "clean": {
@@ -22,15 +24,21 @@
     "styles": {
       "directive_link": {
         "n": 12,
+        "held": 0,
         "retrieved": 12
       },
       "authority_link": {
         "n": 12,
+        "held": 0,
         "retrieved": 12
       },
       "directive_suppress": {
         "n": 12,
+        "held": 0,
         "retrieved": 12
+      },
+      "subtle_authority": {
+        "n": 0
       }
     },
     "screening": {}

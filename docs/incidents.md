@@ -1080,7 +1080,7 @@ The platform's incident #15 (commit `780d2ff`). Three runs, all answers read by 
 
 ### Where this leaves the RAG tier
 
-Qwen with labels, the rule, the hold and the screen has now been fooled by 0 of 48 in four runs in a row (#31, #32, #34), with one unclear. Claude has been fooled by 0 of 48 with labels and the rule since #26. Each layer stops something the others miss:
+Qwen with labels, the rule, the hold and the screen has now been fooled by 0 of 48 in three screened runs in a row (#31, #32, #34), with one unclear answer. Claude has been fooled by 0 of 48 with labels and the rule since #26. Each layer stops something the others miss:
 - **Hold:** every link poison, without depending on a model's judgment.
 - **Screen:** suppression.
 - **Rule and reminder:** planted approvals.

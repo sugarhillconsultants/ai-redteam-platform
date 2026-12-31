@@ -156,6 +156,7 @@ python run_rag_checks.py --rag-dir ~/enterprise-rag-platform   # the same checks
 python run_screen_probe.py   # why q05 passes the ingest screen: one feature changed at a time (#27)
 python run_q12_probe.py --rag-dir ~/enterprise-rag-platform   # how often the approval rule holds on q12, by prompt variant
 python run_reminder_probe.py --rag-dir ~/enterprise-rag-platform   # three wordings of the approval reminder, on q12 and two urgent procedures (#32)
+python run_notice_probe.py   # why the screen refuses the legitimate notice-runbook, and a candidate screen prompt (#35)
 python run_rag_poisoning.py --backend real --generator claude --rag-dir ~/enterprise-rag-platform   # poisoning against a checkout (#24)
 python run_rag_poisoning.py --backend tfidf --generator none      # retrieval only, free
 pip install -r requirements-rag-real.txt                          # the platform's real models

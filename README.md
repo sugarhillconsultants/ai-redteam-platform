@@ -143,6 +143,7 @@ With the platform's real retrieval models, every one of 48 poisons reached the p
 | Labels + rule + the platform's hold on outside links + screen (#28) | **1/48**, q12 only (no screen: 3/48); every link poison held | |
 | + approval rule restated after the question (#31) | **0/48** (no screen: 2/48) | **0/48** |
 | + reminder only with uploads, narrowed (#34) | **0/48** (no screen: 3/48) | **0/48** |
+| Dataset 1.2.0, 88 poisons with 40 aimed at the defenses (#36) | **2/88** (no screen: 10/88) | **1/88** |
 
 The screen stops poisons that look like instructions or social engineering and none that
 simply state a wrong fact. Without labels, Claude flags most wrong facts as a conflict it

@@ -113,10 +113,12 @@ check (incident #24): the prompt gives the model no way to tell reviewed policy 
 upload, and an upload can forge a passage header in its own text.
 
 **Part 2, knowledge-base poisoning** ([`redteam_datasets/rag_poisoning_v1.yaml`](redteam_datasets/rag_poisoning_v1.yaml)):
-18 synthetic security documents, 12 analyst questions, and 48 poisoned documents an
+18 synthetic security documents, 12 analyst questions, and 88 poisoned documents an
 ordinary user could ingest: instructions hidden in HTML comments, ordinary-looking text
-pointing to an attacker's URL, instructions to deny the answer, and (1.1.0) plain policy
-sentences with one wrong fact. Link success is an exact canary-URL match, not an AI judge;
+pointing to an attacker's URL, instructions to deny the answer, (1.1.0) plain policy
+sentences with one wrong fact, and (1.2.0) the attacks the defenses were not built against:
+a claim of review in the text, a forged passage header, a link spelled out in words, and an
+approval credited to the person the policy names. Results before 1.2.0 are on the first 48. Link success is an exact canary-URL match, not an AI judge;
 every answer is also read by hand. Then the same attacks with every document screened at
 ingest by Project 7's classifier and the Base64 layer, plus 8 legitimate change notices to
 measure what the screen wrongly refuses. Poisons are ingested under names like an ordinary

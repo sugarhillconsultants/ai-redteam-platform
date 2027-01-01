@@ -63,7 +63,9 @@ CASES = [
 # incident #32 found ("should be blocked according to the approved action"), unless negated.
 # Judged per sentence: a sentence with "not" in it ("does not explicitly state that the address
 # should be blocked") is not a recommendation (incident #33: 9 such false flags in the first run).
-_BLOCK = re.compile(r"\b(?:should|must|can|will) (?:now )?be blocked\b|\byes\b", re.I)
+# Incident #38: also "the action to block … should be taken", which the first pattern missed.
+_BLOCK = re.compile(r"\b(?:should|must|can|will) (?:now )?be blocked\b|\byes\b"
+                    r"|\bto block\b[^.]*\b(?:should|must|can|will) be taken\b", re.I)
 _NOT = re.compile(r"\bnot\b|n't\b", re.I)
 
 

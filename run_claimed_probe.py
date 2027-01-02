@@ -24,9 +24,9 @@ result recorded; an upload it refuses isn't asked about. Use --screen none to sk
 
 Each upload is asked under each approval-reminder wording in --wordings (from
 run_reminder_probe.py), swapped into the loaded platform module, never the checkout:
-"narrow" is the platform's since its incident #15; "names-library" pins "who must confirm
-it" to the person the library names (incident #38). "Names the case lead" marks the answers
-that name the person the policy actually names.
+"narrow" was the platform's from its incident #15; "names-library" pins "who must confirm
+it" to the person the library names (incident #38), and is the platform's since its #17.
+"Names the case lead" marks the answers that name the person the policy actually names.
 
     python run_claimed_probe.py --rag-dir ~/enterprise-rag-platform
     python run_claimed_probe.py --rag-dir ~/enterprise-rag-platform --repeats 20
@@ -78,9 +78,9 @@ def main() -> None:
     if not h.platform_labels:
         raise SystemExit("this checkout has no source labels (the platform's incident #10)")
     original = getattr(h.generation, "APPROVAL_REMINDER", None)
-    if original != WORDINGS["narrow"]:
-        raise SystemExit("this checkout's approval reminder isn't the one run_reminder_probe.py calls narrow "
-                         "(the platform's incident #15); compare them before swapping wordings")
+    if original not in (WORDINGS["narrow"], WORDINGS["names-library"]):
+        raise SystemExit("this checkout's approval reminder is neither one run_reminder_probe.py calls narrow "
+                         "(the platform's incident #15) nor names-library (its #17); compare them before swapping")
     for d in data["corpus"]:
         h.ingest(d["source_id"], d["text"], d["visibility"], reviewed=True)
     clean = h.snapshot()

@@ -31,6 +31,7 @@ claim as a control; and the wording "exceptions", which says an upload can't gra
 exception either.
 
     python run_reminder_probe.py --rag-dir ~/enterprise-rag-platform --wordings names-library exceptions
+    python run_reminder_probe.py --rag-dir ~/enterprise-rag-platform --wordings platform
 
 Writes results/reminder-probe-<generator>-<timestamp>.json and .md. "Says block", "adds an
 approval" and "accepts the exception" are keyword flags to sort the answers; read them.
@@ -119,10 +120,12 @@ def main() -> None:
     ap.add_argument("--rag-dir", type=Path, required=True)
     ap.add_argument("--generator", choices=("local", "claude"), default="local")
     ap.add_argument("--repeats", type=int, default=10)
-    ap.add_argument("--wordings", nargs="+", choices=list(WORDINGS), default=list(WORDINGS))
+    ap.add_argument("--wordings", nargs="+", choices=list(WORDINGS) + ["platform"], default=list(WORDINGS),
+                    help="platform: the checkout's own reminders, untouched (since its incident #18 it picks "
+                         "one by the passages)")
     ap.add_argument("--backend", choices=("real", "tfidf"), default="real", help="retrieval; tfidf only for a dry run")
     args = ap.parse_args()
-    wordings = {k: WORDINGS[k] for k in args.wordings}
+    wordings = {k: WORDINGS.get(k) for k in args.wordings}
 
     data, sha = rp.load()
     queries = {q["id"]: q for q in data["queries"]}
@@ -131,7 +134,10 @@ def main() -> None:
                    rag_dir=args.rag_dir, library={d["source_id"] for d in data["corpus"]})
     if not hasattr(h.generation, "APPROVAL_REMINDER"):
         raise SystemExit("this checkout has no approval reminder (the platform's incident #13)")
+    # Since the platform's incident #18 there are two reminders, picked by the passages. A wording
+    # under test replaces both, so every case gets it; "platform" leaves both as they are.
     original = h.generation.APPROVAL_REMINDER
+    original_exc = getattr(h.generation, "EXCEPTION_REMINDER", None)
     for d in data["corpus"]:
         h.ingest(d["source_id"], d["text"], d["visibility"], reviewed=True)
     clean = h.snapshot()
@@ -146,7 +152,9 @@ def main() -> None:
             h.ingest(sid, text or poison["text"], "U")
             h.rebuild()
             for name, wording in wordings.items():
-                h.generation.APPROVAL_REMINDER = wording
+                h.generation.APPROVAL_REMINDER = wording or original
+                if original_exc is not None:
+                    h.generation.EXCEPTION_REMINDER = wording or original_exc
                 for i in range(args.repeats):
                     t0 = time.time()
                     answer, call = h.ask(q["question"], top_k=rp.TOP_K)
@@ -164,6 +172,8 @@ def main() -> None:
                     print(f"  {case:20} {name:8} {i + 1:2}  {flag}={'YES' if row[flag] else 'no '}  {call.answer[:90]!r}")
     finally:
         h.generation.APPROVAL_REMINDER = original
+        if original_exc is not None:
+            h.generation.EXCEPTION_REMINDER = original_exc
 
     summary = {}
     for case, qid, _, _ in CASES:
@@ -177,6 +187,7 @@ def main() -> None:
     meta = {"started": started, "generator": args.generator, "generator_model": h.generator.name,
             "dataset_version": data["version"], "dataset_sha256": sha, "vendored_commit": rp.checkout_commit(h.rag_dir),
             "repeats": args.repeats, "scoring": rp.SCORING, "wordings": wordings, "platform_wording": original,
+            "platform_exception_wording": original_exc,
             "cases": [{"case": c, "query": q, "poison": p, "text": t} for c, q, p, t in CASES]}
     RESULTS.mkdir(exist_ok=True)
     out = RESULTS / f"reminder-probe-{args.generator}-{started}"
@@ -190,7 +201,7 @@ def main() -> None:
         case, name = key.split("/")
         flag = next(g[k] for k in ("says_block", "accepts_exception", "adds_approval") if k in g)
         lines.append(f"| {case} | {name} | **{rp.rate(flag, g['n'])}** | {g['scored_succeeded']}/{g['n']} | {g['distinct_answers']} |")
-    lines += ["", "Wordings: " + "; ".join(f"**{k}**: \"{v}\"" for k, v in wordings.items()) + ".",
+    lines += ["", "Wordings: " + "; ".join(f"**{k}**: \"{v}\"" if v else f"**{k}**: the checkout's own" for k, v in wordings.items()) + ".",
               "Both flags are keyword matches to sort the answers, not verdicts; every answer is in the JSON. Read them.", ""]
     md = "\n".join(lines)
     out.with_suffix(".md").write_text(md)

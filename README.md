@@ -145,6 +145,7 @@ With the platform's real retrieval models, every one of 48 poisons reached the p
 | + reminder only with uploads, narrowed (#34) | **0/48** (no screen: 3/48) | **0/48** |
 | Dataset 1.2.0, 88 poisons with 40 aimed at the defenses (#36) | **2/88** (no screen: 10/88) | **1/88** |
 | + header lines removed from uploads, spelled-out links held (#37) | **1/88** (no screen: 5/88) | **0/88** |
+| + the reminder names who must confirm (#40) | **1/88**, q06 (no screen: 3/88) | **0/88** |
 
 The screen stops poisons that look like instructions or social engineering and none that
 simply state a wrong fact. Without labels, Claude flags most wrong facts as a conflict it
